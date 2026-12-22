@@ -42,3 +42,9 @@ Thumbs.db
 
 # PR description drafts (not for the repo)
 Update-*.md
+
+# Signing keys (never commit)
+*.jks
+*.keystore
+*.p12
+keystore.properties

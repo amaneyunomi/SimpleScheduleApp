@@ -1,7 +1,15 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.legacy.kapt)
+}
+
+// 发布签名的密钥路径与密码：只在 local.properties 中配置（已 gitignore，不会进仓库）
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
 }
 
 android {
@@ -19,8 +27,25 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // 发布签名：密钥与密码从 local.properties 读取（该文件已在 .gitignore，不会进仓库）
+    signingConfigs {
+        create("release") {
+            storeFile = rootProject.file(localProps.getProperty("RELEASE_STORE_FILE") ?: "release.jks")
+            storePassword = localProps.getProperty("RELEASE_STORE_PASSWORD")
+            keyAlias = localProps.getProperty("RELEASE_KEY_ALIAS")
+            keyPassword = localProps.getProperty("RELEASE_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
+            // 仅当 keystore 文件存在时才启用签名，避免未生成密钥时构建直接失败
+            val releaseStore = rootProject.file(localProps.getProperty("RELEASE_STORE_FILE") ?: "release.jks")
+            if (releaseStore.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                logger.warn("[signing] 未找到 ${releaseStore.path}，release 包将不签名。")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
