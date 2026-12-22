@@ -842,9 +842,12 @@ class MainActivity : ComponentActivity() {
             val query = DownloadManager.Query().setFilterById(downloadId)
             val cursor = manager.query(query)
             if (cursor != null && cursor.moveToFirst()) {
-                val status = cursor.getInt(cursor.getColumnIndex(DownloadManager.COLUMN_STATUS))
+                // getColumnIndex 可能返回 -1（列不存在），直接传给 getInt/getString 会抛异常
+                val statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                val status = if (statusIndex >= 0) cursor.getInt(statusIndex) else -1
                 if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                    val uriString = cursor.getString(cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI))
+                    val uriIndex = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+                    val uriString = if (uriIndex >= 0) cursor.getString(uriIndex) else null
                     if (!uriString.isNullOrEmpty()) {
                         fileUri = Uri.parse(uriString)
                     }
