@@ -7,6 +7,7 @@ import com.example.simpleschedule.data.local.room.*
 import com.example.simpleschedule.widget.WidgetUpdateWorker
 import com.example.simpleschedule.MainActivity
 import com.example.simpleschedule.utils.LocalLogger
+import com.example.simpleschedule.utils.HyperOsIslandSupport
 
 import android.annotation.SuppressLint
 import java.io.InputStream
@@ -155,7 +156,10 @@ fun buildCourseNotification(
     classStartMillis: Long,
     classEndMillis: Long,
     colorTheme: String,
-    islandEnabled: Boolean
+    notificationMode: HyperOsIslandSupport.NotificationMode,
+    islandContentConfig: HyperOsIslandSupport.IslandContentConfig =
+        HyperOsIslandSupport.IslandContentConfig.DEFAULT,
+    islandSupported: Boolean = false
 ): android.app.Notification {
     val CHANNEL_ID = "CourseAlarmChannel_v2"
     val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -212,53 +216,34 @@ fun buildCourseNotification(
         }
     }
 
-    if (state == NotificationState.UPCOMING) {
-        if (classStartMillis > 0 && !islandEnabled) {
-            builder.setWhen(classStartMillis)
-            builder.setUsesChronometer(true)
-            builder.setChronometerCountDown(true)
-        }
-        if (islandEnabled) {
-            builder.setColorized(false) // 绝对不能设为 true，否则 Android 16 拒绝提升为胶囊通知
-            val cleanLocation = location
-                .replace("上课地点：", "")
-                .replace("上课地点:", "")
-                .replace("地点：", "")
-                .replace("地点:", "")
-                .replace("教室：", "")
-                .replace("教室:", "")
-                .replace("楼", "")
-                .trim()
-            val shortLocation = cleanLocation.take(7)
-            builder.getExtras().putBoolean("android.requestPromotedOngoing", true)
-            builder.getExtras().putCharSequence("android.shortCriticalText", shortLocation)
-        } else {
-            builder.setColorized(true)
-        }
-    } else {
-        if (classEndMillis > 0 && !islandEnabled) {
-            builder.setWhen(classEndMillis)
-            builder.setUsesChronometer(true)
-            builder.setChronometerCountDown(true)
-        }
-        if (islandEnabled) {
-            builder.setColorized(false) // 绝对不能设为 true，否则 Android 16 拒绝提升为胶囊通知
-            val cleanLocation = location
-                .replace("上课地点：", "")
-                .replace("上课地点:", "")
-                .replace("地点：", "")
-                .replace("地点:", "")
-                .replace("教室：", "")
-                .replace("教室:", "")
-                .replace("楼", "")
-                .trim()
-            val shortLocation = cleanLocation.take(7)
-            builder.getExtras().putBoolean("android.requestPromotedOngoing", true)
-            builder.getExtras().putCharSequence("android.shortCriticalText", shortLocation)
-        } else {
-            builder.setColorized(true)
-        }
-    }
+    // 通知方式统一走 HyperOsIslandSupport：
+    //  - STANDARD / LIVE：仅使用标准 Android 16 extra
+    //  - XIAOMI_ISLAND：按小米官方《小米超级岛开发指南》写入 miui.focus.param 等公开 extras；
+    //    岛不可用（islandSupported = false）时退回普通标准通知，不退回 Live Update。
+    //  islandSupported 由调用方在后台线程预先算好（canShowFocus 是耗时操作）。
+    val isUpcoming = state == NotificationState.UPCOMING
+    val chronometerTarget = if (isUpcoming) classStartMillis else classEndMillis
+    val accentColorHex = String.format(Locale.US, "#%06X", 0xFFFFFF and accentColor)
+    val dismissAction = android.app.Notification.Action.Builder(
+        android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_menu_close_clear_cancel),
+        "一键清除",
+        cancelPending
+    ).build()
+
+    HyperOsIslandSupport.applyNotificationMode(
+        context = context,
+        builder = builder,
+        mode = notificationMode,
+        isUpcoming = isUpcoming,
+        courseName = courseName,
+        rawLocation = location,
+        chronometerTargetMillis = chronometerTarget,
+        accentColorHex = accentColorHex,
+        dismissAction = dismissAction,
+        classTimeStr = timeStr,
+        islandContentConfig = islandContentConfig,
+        islandSupported = islandSupported
+    )
 
     return builder.build()
 }
@@ -289,11 +274,20 @@ class CourseAlarmReceiver : BroadcastReceiver() {
                 kotlinx.coroutines.GlobalScope.launch {
                     try {
                         val prefs = context.dataStore.data.first()
-                        val islandEnabled = prefs[SettingsKeys.DYNAMIC_ISLAND_ENABLED] ?: false
+                        val notificationMode = HyperOsIslandSupport.resolveNotificationMode(
+                            prefs[SettingsKeys.NOTIFICATION_MODE],
+                            prefs[SettingsKeys.DYNAMIC_ISLAND_ENABLED] ?: false
+                        )
+                        val islandContentConfig = HyperOsIslandSupport.decodeIslandContentConfig(
+                            prefs[SettingsKeys.ISLAND_CONTENT_CONFIG]
+                        )
+                        // 焦点通知能力 + 权限探测是耗时操作（ContentResolver.call），放在后台协程
+                        val islandSupported = notificationMode == HyperOsIslandSupport.NotificationMode.XIAOMI_ISLAND &&
+                            HyperOsIslandSupport.resolveIslandSupported(context)
 
                         if (showNotify) {
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                showNotification(context, courseName, location, timeStr, classStartMillis, classEndMillis, colorTheme, islandEnabled)
+                                showNotification(context, courseName, location, timeStr, classStartMillis, classEndMillis, colorTheme, notificationMode, islandContentConfig, islandSupported)
                             }
                         }
 
@@ -393,10 +387,19 @@ class CourseAlarmReceiver : BroadcastReceiver() {
                 kotlinx.coroutines.GlobalScope.launch {
                     try {
                         val prefs = context.dataStore.data.first()
-                        val islandEnabled = prefs[SettingsKeys.DYNAMIC_ISLAND_ENABLED] ?: false
+                        val notificationMode = HyperOsIslandSupport.resolveNotificationMode(
+                            prefs[SettingsKeys.NOTIFICATION_MODE],
+                            prefs[SettingsKeys.DYNAMIC_ISLAND_ENABLED] ?: false
+                        )
+                        val islandContentConfig = HyperOsIslandSupport.decodeIslandContentConfig(
+                            prefs[SettingsKeys.ISLAND_CONTENT_CONFIG]
+                        )
+                        // 同一 notification id 更新：重新探测一次（耗时，放在后台协程）
+                        val islandSupported = notificationMode == HyperOsIslandSupport.NotificationMode.XIAOMI_ISLAND &&
+                            HyperOsIslandSupport.resolveIslandSupported(context)
 
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            updateNotificationState(context, NotificationState.IN_CLASS, courseName, location, timeStr, classStartMillis, classEndMillis, colorTheme, islandEnabled)
+                            updateNotificationState(context, NotificationState.IN_CLASS, courseName, location, timeStr, classStartMillis, classEndMillis, colorTheme, notificationMode, islandContentConfig, islandSupported)
                         }
                     } catch (e: Exception) {
                         e.printStackTrace()
@@ -427,10 +430,14 @@ class CourseAlarmReceiver : BroadcastReceiver() {
         classStartMillis: Long,
         classEndMillis: Long,
         colorTheme: String,
-        islandEnabled: Boolean
+        notificationMode: HyperOsIslandSupport.NotificationMode,
+        islandContentConfig: HyperOsIslandSupport.IslandContentConfig =
+            HyperOsIslandSupport.IslandContentConfig.DEFAULT,
+        islandSupported: Boolean = false
     ) {
-        LocalLogger.log(context, "Receiver", "showNotification: 开启胶囊=$islandEnabled, 课程=$courseName")
-        if (islandEnabled) {
+        val useForegroundService = HyperOsIslandSupport.requiresForegroundService(notificationMode)
+        LocalLogger.log(context, "Receiver", "showNotification: 通知方式=$notificationMode, 课程=$courseName, 岛可用=$islandSupported")
+        if (useForegroundService) {
             val serviceIntent = Intent(context, CourseAlarmService::class.java).apply {
                 putExtra("STATE", "UPCOMING")
                 putExtra("COURSE_NAME", courseName)
@@ -439,6 +446,9 @@ class CourseAlarmReceiver : BroadcastReceiver() {
                 putExtra("CLASS_START_MILLIS", classStartMillis)
                 putExtra("CLASS_END_MILLIS", classEndMillis)
                 putExtra("COLOR_THEME", colorTheme)
+                putExtra("NOTIFICATION_MODE", notificationMode.name)
+                putExtra("ISLAND_CONTENT_CONFIG", HyperOsIslandSupport.encodeIslandContentConfig(islandContentConfig))
+                putExtra("ISLAND_SUPPORTED", islandSupported)
             }
             try {
                 androidx.core.content.ContextCompat.startForegroundService(context, serviceIntent)
@@ -446,17 +456,17 @@ class CourseAlarmReceiver : BroadcastReceiver() {
             } catch (e: Exception) {
                 LocalLogger.log(context, "Receiver", "前台服务启动崩溃拦截 (FGS限制)：${e.message}")
                 e.printStackTrace()
-                // 后台启动前台服务受限时（如 Android 12+ FGS 限制），直接在广播接收器内弹出标准通知兜底
-                val notification = buildCourseNotification(context, NotificationState.UPCOMING, courseName, location, timeStr, classStartMillis, classEndMillis, colorTheme, true)
+                // 后台启动前台服务受限时（如 Android 12+ FGS 限制），直接在广播接收器内弹出通知兜底
+                val notification = buildCourseNotification(context, NotificationState.UPCOMING, courseName, location, timeStr, classStartMillis, classEndMillis, colorTheme, notificationMode, islandContentConfig, islandSupported)
                 val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 notificationManager.notify(1001, notification)
-                LocalLogger.log(context, "Receiver", "已降级直接通过接收器展示标准通知")
+                LocalLogger.log(context, "Receiver", "已降级直接通过接收器展示通知")
             }
         } else {
-            val notification = buildCourseNotification(context, NotificationState.UPCOMING, courseName, location, timeStr, classStartMillis, classEndMillis, colorTheme, false)
+            val notification = buildCourseNotification(context, NotificationState.UPCOMING, courseName, location, timeStr, classStartMillis, classEndMillis, colorTheme, notificationMode, islandContentConfig, islandSupported)
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.notify(1001, notification)
-            LocalLogger.log(context, "Receiver", "直接通过接收器展示普通标准通知")
+            LocalLogger.log(context, "Receiver", "直接通过接收器展示标准通知")
         }
     }
 
@@ -470,10 +480,14 @@ class CourseAlarmReceiver : BroadcastReceiver() {
         classStartMillis: Long,
         classEndMillis: Long,
         colorTheme: String,
-        islandEnabled: Boolean
+        notificationMode: HyperOsIslandSupport.NotificationMode,
+        islandContentConfig: HyperOsIslandSupport.IslandContentConfig =
+            HyperOsIslandSupport.IslandContentConfig.DEFAULT,
+        islandSupported: Boolean = false
     ) {
-        LocalLogger.log(context, "Receiver", "updateNotificationState: 状态=$state, 开启胶囊=$islandEnabled")
-        if (islandEnabled) {
+        val useForegroundService = HyperOsIslandSupport.requiresForegroundService(notificationMode)
+        LocalLogger.log(context, "Receiver", "updateNotificationState: 状态=$state, 通知方式=$notificationMode, 岛可用=$islandSupported")
+        if (useForegroundService) {
             val serviceIntent = Intent(context, CourseAlarmService::class.java).apply {
                 putExtra("STATE", "IN_CLASS")
                 putExtra("COURSE_NAME", courseName)
@@ -482,6 +496,9 @@ class CourseAlarmReceiver : BroadcastReceiver() {
                 putExtra("CLASS_START_MILLIS", classStartMillis)
                 putExtra("CLASS_END_MILLIS", classEndMillis)
                 putExtra("COLOR_THEME", colorTheme)
+                putExtra("NOTIFICATION_MODE", notificationMode.name)
+                putExtra("ISLAND_CONTENT_CONFIG", HyperOsIslandSupport.encodeIslandContentConfig(islandContentConfig))
+                putExtra("ISLAND_SUPPORTED", islandSupported)
             }
             try {
                 androidx.core.content.ContextCompat.startForegroundService(context, serviceIntent)
@@ -490,16 +507,16 @@ class CourseAlarmReceiver : BroadcastReceiver() {
                 LocalLogger.log(context, "Receiver", "更新前台服务崩溃拦截 (FGS限制)：${e.message}")
                 e.printStackTrace()
                 // 后台启动前台服务受限时，直接在广播接收器内更新通知兜底
-                val notification = buildCourseNotification(context, state, courseName, location, timeStr, classStartMillis, classEndMillis, colorTheme, true)
+                val notification = buildCourseNotification(context, state, courseName, location, timeStr, classStartMillis, classEndMillis, colorTheme, notificationMode, islandContentConfig, islandSupported)
                 val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 notificationManager.notify(1001, notification)
-                LocalLogger.log(context, "Receiver", "已降级直接通过接收器更新标准通知")
+                LocalLogger.log(context, "Receiver", "已降级直接通过接收器更新通知")
             }
         } else {
-            val notification = buildCourseNotification(context, state, courseName, location, timeStr, classStartMillis, classEndMillis, colorTheme, false)
+            val notification = buildCourseNotification(context, state, courseName, location, timeStr, classStartMillis, classEndMillis, colorTheme, notificationMode, islandContentConfig, islandSupported)
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.notify(1001, notification)
-            LocalLogger.log(context, "Receiver", "直接通过接收器更新普通标准通知")
+            LocalLogger.log(context, "Receiver", "直接通过接收器更新标准通知")
         }
     }
 }

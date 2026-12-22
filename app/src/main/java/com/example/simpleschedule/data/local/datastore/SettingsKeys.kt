@@ -164,13 +164,25 @@ object SettingsKeys {
     val SILENCE_UPDATE_NOTIFICATION = booleanPreferencesKey("silence_update_notification")
     val LAST_SILENCED_VERSION_CODE = intPreferencesKey("last_silenced_version_code")
     val DYNAMIC_ISLAND_ENABLED = booleanPreferencesKey("dynamic_island_enabled")
+
+    // 提醒通知方式： "STANDARD" / "LIVE" / "XIAOMI_ISLAND"
+    val NOTIFICATION_MODE = stringPreferencesKey("notification_mode")
+
+    // 小米超级岛大岛左侧三个文本槽位的内容类型配置
+    // 编码格式： "front=STATUS;title=COURSE_NAME;content=LOCATION"
+    val ISLAND_CONTENT_CONFIG = stringPreferencesKey("island_content_config")
     val LAST_SEEN_ANNOUNCEMENT_ID = stringPreferencesKey("last_seen_announcement_id")
     val PREDICTIVE_BACK_ENABLED = booleanPreferencesKey("predictive_back_enabled")
     val FLOATING_BOTTOM_BAR = booleanPreferencesKey("floating_bottom_bar")
+    // 液态玻璃（仅在悬浮底栏开启时生效；自绘实现，非 Miuix 官方 API）
+    val FLOATING_BAR_LIQUID_GLASS = booleanPreferencesKey("floating_bar_liquid_glass")
     val TAB_ANIMATION_TYPE = stringPreferencesKey("tab_animation_type")
     val HAS_SEEN_MAKEUP_GUIDE = booleanPreferencesKey("has_seen_makeup_guide")
     val ACCENT_COLOR = longPreferencesKey("accent_color")
     val COURSE_COLOR_POOL = stringPreferencesKey("course_color_pool")
+
+    // UI 风格： "MD3E"（默认，Material 3 Expressive） / "MIUIX"（小米风格）
+    val UI_STYLE = stringPreferencesKey("ui_style")
 
     // 云备份 - WebDAV
     val WEBDAV_URL = stringPreferencesKey("webdav_url")

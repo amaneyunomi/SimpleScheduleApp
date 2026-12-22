@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -26,6 +25,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.simpleschedule.ui.theme.*
+import com.example.simpleschedule.ui.miuix.StyleDialog
 import com.example.simpleschedule.viewmodel.ScheduleViewModel
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -33,10 +33,9 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun DataManagementScreen(
+fun DataManagementContent(
     viewModel: ScheduleViewModel,
-    isDark: Boolean,
-    onBack: () -> Unit = {}
+    isDark: Boolean
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -123,50 +122,12 @@ fun DataManagementScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .background(if (isDark) BgDark else BgLight)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
         ) {
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Rounded.FolderSpecial,
-                    contentDescription = "Data Management",
-                    tint = accent,
-                    modifier = Modifier.size(28.dp)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        "数据管理",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = textColor
-                    )
-                    Text(
-                        "本地导入导出与 WebDAV / SMB 云备份",
-                        fontSize = 12.sp,
-                        color = textColor.copy(alpha = 0.6f)
-                    )
-                }
-            }
-
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp),
-                contentPadding = PaddingValues(bottom = 100.dp)
-            ) {
-                // --- Section 1: 本地数据导入与导出 ---
-                item {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         "本地数据备份与恢复",
@@ -276,10 +237,8 @@ fun DataManagementScreen(
                             }
                         }
                     }
-                }
 
                 // --- Section 2: 云端备份 (WebDAV / SMB) ---
-                item {
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
                         "云端备份与同步",
@@ -631,15 +590,14 @@ fun DataManagementScreen(
                             }
                         }
                     }
-                }
-            }
         }
 
         // --- Loading Overlay ---
         if (isLoading) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .height(240.dp)
                     .background(Color.Black.copy(alpha = 0.5f))
                     .clickable(enabled = false) {},
                 contentAlignment = Alignment.Center
@@ -662,47 +620,56 @@ fun DataManagementScreen(
         }
 
         // --- Import Option Dialog ---
-        if (showImportConfirmDialog && pendingImportJson != null) {
-            val json = pendingImportJson!!
-            AlertDialog(
-                onDismissRequest = {
-                    showImportConfirmDialog = false
-                    pendingImportJson = null
-                },
-                icon = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = accent) },
-                title = { Text("选择数据恢复方式", fontWeight = FontWeight.Bold) },
-                text = {
-                    Text(
-                        "检测到有效的数据文件。\n请选择如何恢复此备份数据："
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showImportConfirmDialog = false
-                            viewModel.restoreFullBackupJson(json, mode = "FULL") { success, msg ->
-                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                            }
-                            pendingImportJson = null
-                        }
-                    ) {
-                        Text("全量覆盖恢复 (推荐)")
-                    }
-                },
-                dismissButton = {
-                    OutlinedButton(
-                        onClick = {
-                            showImportConfirmDialog = false
-                            viewModel.restoreFullBackupJson(json, mode = "MERGE") { success, msg ->
-                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                            }
-                            pendingImportJson = null
-                        }
-                    ) {
-                        Text("增量合并导入")
-                    }
+        StyleDialog(
+            show = showImportConfirmDialog && pendingImportJson != null,
+            onDismissRequest = {
+                showImportConfirmDialog = false
+                pendingImportJson = null
+            },
+            title = "选择数据恢复方式",
+            summary = "检测到有效的数据文件。\n请选择如何恢复此备份数据：",
+            materialShape = RoundedCornerShape(24.dp),
+            materialOuterModifier = Modifier,
+            materialContentPadding = 24.dp,
+        ) { renderTitle ->
+            val json = pendingImportJson ?: return@StyleDialog
+            if (renderTitle) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = accent)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text("选择数据恢复方式", fontWeight = FontWeight.Bold)
                 }
-            )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text("检测到有效的数据文件。\n请选择如何恢复此备份数据：")
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        showImportConfirmDialog = false
+                        viewModel.restoreFullBackupJson(json, mode = "FULL") { success, msg ->
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        }
+                        pendingImportJson = null
+                    }
+                ) {
+                    Text("全量覆盖恢复 (推荐)")
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        showImportConfirmDialog = false
+                        viewModel.restoreFullBackupJson(json, mode = "MERGE") { success, msg ->
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        }
+                        pendingImportJson = null
+                    }
+                ) {
+                    Text("增量合并导入")
+                }
+            }
         }
     }
 }

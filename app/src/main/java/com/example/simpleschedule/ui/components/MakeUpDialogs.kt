@@ -33,6 +33,7 @@ import com.example.simpleschedule.ui.theme.TextDark
 import com.example.simpleschedule.ui.theme.TextLight
 import com.example.simpleschedule.utils.formatDateForDisplay
 import com.example.simpleschedule.utils.showDatePicker
+import com.example.simpleschedule.ui.miuix.StyleDialog
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -292,14 +293,17 @@ fun AddMakeUpRuleDialog(
     var sourceDate by remember { mutableStateOf(if (initialSourceDate.isNotEmpty()) initialSourceDate else todayStr) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = if (isDark) Color(0xFF18181B) else Color.White,
-            border = BorderStroke(0.5.dp, borderColor),
-            modifier = Modifier.padding(16.dp)
-        ) {
-            Column(modifier = Modifier.padding(24.dp)) {
+    StyleDialog(
+        show = true,
+        onDismissRequest = onDismiss,
+        title = "添加调休换课",
+        materialShape = RoundedCornerShape(16.dp),
+        materialColor = if (isDark) Color(0xFF18181B) else Color.White,
+        materialBorder = BorderStroke(0.5.dp, borderColor),
+        materialOuterModifier = Modifier.padding(16.dp),
+        materialContentPadding = 24.dp,
+    ) { renderTitle ->
+            if (renderTitle) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Rounded.SwapHoriz,
@@ -317,6 +321,7 @@ fun AddMakeUpRuleDialog(
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
+            }
 
                 // 目标日期（补课日）
                 Text("1. 目标日期（原放假，改上课的日子）", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = primaryColor)
@@ -411,8 +416,6 @@ fun AddMakeUpRuleDialog(
                         Text("确认调休")
                     }
                 }
-            }
-        }
     }
 }
 
@@ -451,15 +454,16 @@ fun QuickMakeUpDialog(
     }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = if (isDark) Color(0xFF18181B) else Color.White,
-            border = BorderStroke(0.5.dp, borderColor),
-            modifier = Modifier.padding(16.dp)
-        ) {
-            Column(modifier = Modifier.padding(24.dp)) {
-                if (existingTargetRule != null) {
+    StyleDialog(
+        show = true,
+        onDismissRequest = onDismiss,
+        materialShape = RoundedCornerShape(16.dp),
+        materialColor = if (isDark) Color(0xFF18181B) else Color.White,
+        materialBorder = BorderStroke(0.5.dp, borderColor),
+        materialOuterModifier = Modifier.padding(16.dp),
+        materialContentPadding = 24.dp,
+    ) { _ ->
+            if (existingTargetRule != null) {
                     // 当前日期已被设置为调休补课日
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
@@ -693,8 +697,6 @@ fun QuickMakeUpDialog(
                         }
                     }
                 }
-            }
-        }
     }
 }
 
@@ -707,20 +709,18 @@ fun MakeUpFeatureGuideDialog(
     val borderColor = if (isDark) BorderDark else BorderLight
     val primaryColor = if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = if (isDark) Color(0xFF18181B) else Color.White,
-            border = BorderStroke(0.5.dp, borderColor),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 24.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp)
-            ) {
+    StyleDialog(
+        show = true,
+        onDismissRequest = onDismiss,
+        materialShape = RoundedCornerShape(20.dp),
+        materialColor = if (isDark) Color(0xFF18181B) else Color.White,
+        materialBorder = BorderStroke(0.5.dp, borderColor),
+        materialOuterModifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 24.dp),
+        materialContentPadding = 20.dp,
+    ) { _ ->
+            Column(modifier = Modifier.fillMaxWidth()) {
                 // 顶部标题区
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -850,7 +850,6 @@ fun MakeUpFeatureGuideDialog(
                     )
                 }
             }
-        }
     }
 }
 

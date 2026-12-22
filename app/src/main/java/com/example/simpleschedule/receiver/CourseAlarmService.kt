@@ -2,6 +2,7 @@ package com.example.simpleschedule.receiver
 
 import android.app.NotificationChannel
 import com.example.simpleschedule.utils.LocalLogger
+import com.example.simpleschedule.utils.HyperOsIslandSupport
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -38,8 +39,18 @@ class CourseAlarmService : Service() {
         val colorTheme = intent.getStringExtra("COLOR_THEME") ?: "slate"
         val stateStr = intent.getStringExtra("STATE") ?: "UPCOMING"
         val state = if (stateStr == "IN_CLASS") NotificationState.IN_CLASS else NotificationState.UPCOMING
+        val notificationMode = HyperOsIslandSupport.resolveNotificationMode(
+            intent.getStringExtra("NOTIFICATION_MODE"),
+            false
+        )
+        val islandContentConfig = HyperOsIslandSupport.decodeIslandContentConfig(
+            intent.getStringExtra("ISLAND_CONTENT_CONFIG")
+        )
+        // 岛能力/权限由广播接收器在后台线程预先探测好并通过 Intent 传入；
+        // 这里不做 ContentResolver.call，避免阻塞主线程。
+        val islandSupported = intent.getBooleanExtra("ISLAND_SUPPORTED", false)
 
-        LocalLogger.log(this, "Service", "onStartCommand: 课程=$courseName, 地点=$location, 状态=$stateStr")
+        LocalLogger.log(this, "Service", "onStartCommand: 课程=$courseName, 地点=$location, 状态=$stateStr, 通知方式=$notificationMode, 岛可用=$islandSupported")
 
         val notification = buildCourseNotification(
             this,
@@ -50,7 +61,9 @@ class CourseAlarmService : Service() {
             classStartMillis,
             classEndMillis,
             colorTheme,
-            true
+            notificationMode,
+            islandContentConfig,
+            islandSupported
         )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

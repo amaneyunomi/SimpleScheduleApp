@@ -28,6 +28,10 @@ import androidx.compose.ui.unit.sp
 import com.example.simpleschedule.ui.theme.*
 import com.example.simpleschedule.viewmodel.ScheduleViewModel
 import com.example.simpleschedule.data.local.datastore.SettingsKeys
+import com.example.simpleschedule.ui.miuix.LocalUseMiuix
+import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
+import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
+import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -51,16 +55,27 @@ fun AppearanceSettingsScreen(viewModel: ScheduleViewModel, isDark: Boolean, onBa
     val backModifier = AppBackHandler(predictiveBackEnabled) { onBack() }
 
     Column(modifier = Modifier.fillMaxSize().then(backModifier).background(if(isDark) BgDark else BgLight)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = textColor, modifier = Modifier.clickable { onBack() }.padding(8.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("更多外观设置", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = textColor)
+        if (LocalUseMiuix.current) {
+            MiuixTopAppBar(
+                title = "更多外观设置",
+                navigationIcon = {
+                    MiuixIconButton(onClick = onBack) {
+                        MiuixIcon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = textColor, modifier = Modifier.clickable { onBack() }.padding(8.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("更多外观设置", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = textColor)
+            }
         }
         LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
             

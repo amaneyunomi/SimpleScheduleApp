@@ -6,6 +6,7 @@ import com.example.simpleschedule.data.local.room.*
 import com.example.simpleschedule.receiver.ReminderEngine
 import com.example.simpleschedule.utils.SmbHelper
 import com.example.simpleschedule.utils.WebDavHelper
+import com.example.simpleschedule.utils.HyperOsIslandSupport
 import com.example.simpleschedule.security.EncryptedSecretStore
 import com.example.simpleschedule.widget.*
 import kotlinx.coroutines.Dispatchers
@@ -182,9 +183,32 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
 
     val widgetTranslucent = application.dataStore.data.map { it[SettingsKeys.WIDGET_TRANSLUCENT] ?: false }.stateIn(viewModelScope, SharingStarted.Lazily, false)
     val dynamicIslandEnabled = application.dataStore.data.map { it[SettingsKeys.DYNAMIC_ISLAND_ENABLED] ?: false }.stateIn(viewModelScope, SharingStarted.Lazily, false)
+
+    // 提醒通知方式： STANDARD / LIVE / XIAOMI_ISLAND
+    val notificationMode: StateFlow<HyperOsIslandSupport.NotificationMode> = application.dataStore.data
+        .map { prefs ->
+            HyperOsIslandSupport.resolveNotificationMode(
+                prefs[SettingsKeys.NOTIFICATION_MODE],
+                prefs[SettingsKeys.DYNAMIC_ISLAND_ENABLED] ?: false
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.Lazily, HyperOsIslandSupport.NotificationMode.DEFAULT)
+
+    // 小米超级岛大岛左侧三个文本槽位（frontTitle / title / content）的内容类型配置
+    val islandContentConfig: StateFlow<HyperOsIslandSupport.IslandContentConfig> = application.dataStore.data
+        .map { prefs ->
+            HyperOsIslandSupport.decodeIslandContentConfig(prefs[SettingsKeys.ISLAND_CONTENT_CONFIG])
+        }
+        .stateIn(viewModelScope, SharingStarted.Lazily, HyperOsIslandSupport.IslandContentConfig.DEFAULT)
     val predictiveBackEnabled = application.dataStore.data.map { it[SettingsKeys.PREDICTIVE_BACK_ENABLED] ?: true }.stateIn(viewModelScope, SharingStarted.Lazily, true)
     val floatingBottomBar = application.dataStore.data.map { it[SettingsKeys.FLOATING_BOTTOM_BAR] ?: false }.stateIn(viewModelScope, SharingStarted.Lazily, false)
+    val floatingBarLiquidGlass = application.dataStore.data.map { it[SettingsKeys.FLOATING_BAR_LIQUID_GLASS] ?: false }.stateIn(viewModelScope, SharingStarted.Lazily, false)
     val tabAnimationType = application.dataStore.data.map { it[SettingsKeys.TAB_ANIMATION_TYPE] ?: "Slide" }.stateIn(viewModelScope, SharingStarted.Lazily, "Slide")
+
+    // UI 风格：默认 MD3E，保持现有外观不变
+    val uiStyle = application.dataStore.data
+        .map { it[SettingsKeys.UI_STYLE] ?: com.example.simpleschedule.ui.miuix.UI_STYLE_DEFAULT }
+        .stateIn(viewModelScope, SharingStarted.Lazily, com.example.simpleschedule.ui.miuix.UI_STYLE_DEFAULT)
     val hasSeenMakeUpGuide: StateFlow<Boolean?> = application.dataStore.data.map { 
         val seen: Boolean? = it[SettingsKeys.HAS_SEEN_MAKEUP_GUIDE] ?: false
         seen

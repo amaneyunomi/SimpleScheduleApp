@@ -5,6 +5,11 @@ import com.example.simpleschedule.data.local.room.*
 import com.example.simpleschedule.viewmodel.ScheduleViewModel
 import com.example.simpleschedule.ui.theme.*
 import com.example.simpleschedule.ui.screens.*
+import com.example.simpleschedule.ui.miuix.LocalUseMiuix
+import com.example.simpleschedule.ui.miuix.MiuixThemeIf
+import com.example.simpleschedule.ui.miuix.UI_STYLE_MIUIX
+import com.example.simpleschedule.ui.miuix.resolveMiuixColorSchemeMode
+import com.example.simpleschedule.ui.miuix.StyleDialog
 import com.example.simpleschedule.widget.WidgetUpdateWorker
 
 import android.annotation.SuppressLint
@@ -98,6 +103,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+// Miuix 官方背景采样（miuix-blur），用于悬浮底栏的液态玻璃背景模糊
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -208,9 +217,6 @@ class MainActivity : ComponentActivity() {
 
             var updateInfoToShow by remember { mutableStateOf<UpdateInfo?>(null) }
             var isCheckingManualUpdate by remember { mutableStateOf(false) }
-            var announcementDialogTitle by remember { mutableStateOf("") }
-            var announcementDialogContent by remember { mutableStateOf("") }
-            var showAnnouncementDialog by remember { mutableStateOf(false) }
 
             LaunchedEffect(Unit) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -231,71 +237,6 @@ class MainActivity : ComponentActivity() {
                     fallbackRequest
                 )
 
-                launch {
-                    val result = fetchAnnouncement()
-                    if (result != null) {
-                        val (id, title, content) = result
-                        announcementDialogTitle = title
-                        announcementDialogContent = content
-                        
-                        val lastSeenId = try {
-                            context.dataStore.data.map { it[SettingsKeys.LAST_SEEN_ANNOUNCEMENT_ID] ?: "" }.first()
-                        } catch (e: Exception) { "" }
-                        
-                        if (lastSeenId != id) {
-                            showAnnouncementDialog = true
-                            try {
-                                context.dataStore.edit {
-                                    it[SettingsKeys.LAST_SEEN_ANNOUNCEMENT_ID] = id
-                                }
-                            } catch (e: Exception) {}
-                        }
-                    }
-                }
-
-                launch {
-                    val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                    val lastCheckedDate = try {
-                        context.dataStore.data.map { it[SettingsKeys.LAST_CHECKED_UPDATE_DATE] ?: "" }.first()
-                    } catch (e: Exception) { "" }
-
-                    if (lastCheckedDate != todayStr) {
-                        try {
-                            context.dataStore.edit { it[SettingsKeys.LAST_CHECKED_UPDATE_DATE] = todayStr }
-                        } catch (e: Exception) {}
-
-                        val packageInfo = try {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
-                            } else {
-                                @Suppress("DEPRECATION")
-                                context.packageManager.getPackageInfo(context.packageName, 0)
-                            }
-                        } catch (e: Exception) { null }
-
-                        val currentVersionCode = try {
-                            if (packageInfo != null) {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                    packageInfo.longVersionCode.toInt()
-                                } else {
-                                    @Suppress("DEPRECATION")
-                                    packageInfo.versionCode
-                                }
-                            } else { 1 }
-                        } catch (e: Exception) { 1 }
-
-                        val update = checkUpdate(UPDATE_URL)
-                        if (update != null && update.versionCode > currentVersionCode) {
-                            val lastSilencedCode = try {
-                                context.dataStore.data.map { it[SettingsKeys.LAST_SILENCED_VERSION_CODE] ?: -1 }.first()
-                            } catch (e: Exception) { -1 }
-
-                            if (update.versionCode > lastSilencedCode) {
-                                updateInfoToShow = update
-                            }
-                        }
-                    }
-                }
             }
 
             val isSystemDark = isSystemInDarkTheme()
@@ -325,12 +266,23 @@ class MainActivity : ComponentActivity() {
             var showShareCodeDialog by remember { mutableStateOf(false) }
             var showCreateScheduleDialog by remember { mutableStateOf(false) }
 
+            val uiStyle by viewModel.uiStyle.collectAsState()
+            val useMiuix = uiStyle == UI_STYLE_MIUIX
+            val miuixColorSchemeMode = resolveMiuixColorSchemeMode(isDark = isDark, materialYou = materialYou)
+
+            // 「全局配置」页的层级 / 搜索状态必须在这里（MiuixThemeIf 之上）创建：
+            // 切换 UI 风格时 MiuixThemeIf 的两个分支是不同的组合，会整体重建其下的子树，
+            // 放在其中的 remember 状态会丢失（二级页会被弹回一级页）。
+            val settingsLevelState = remember { SettingsLevelState() }
+
             SimpleScheduleTheme(
                 darkTheme = isDark,
                 dynamicColor = materialYou,
                 accentColor = accentColor
             ) {
+                MiuixThemeIf(enabled = useMiuix, colorSchemeMode = miuixColorSchemeMode) {
                 CompositionLocalProvider(com.example.simpleschedule.ui.theme.LocalAccentColor provides parsedAccent) {
+                CompositionLocalProvider(LocalUseMiuix provides useMiuix) {
                     val animatedBgColor by animateColorAsState(
                     targetValue = if (isDark) {
                         if (materialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MaterialTheme.colorScheme.background else BgDark
@@ -341,14 +293,31 @@ class MainActivity : ComponentActivity() {
                     label = "bg"
                 )
 
+                // 悬浮底栏液态玻璃的背景采样层：只记录 NavHost 背后的内容，
+                // 不包含底栏自身（否则会自采样）。
+                // 用 Box 包裹 NavHost 并打上 layerBackdrop，底栏则作为兄弟节点叠在其上。
+                val navBackdrop = rememberLayerBackdrop()
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(animatedBgColor)
                 ) {
-                    DotMatrixBackground(isDark = isDark)
+                    // 采样层必须自带不透明底色：page 背景（animatedBgColor）原本只画在外层 Box 上，
+                    // 不在 layerBackdrop 的录制范围内，采样层里页面内容之外的部分是全透明的。
+                    // 底栏背后一旦只有透明像素，官方 gaussianBlur 着色器的 `rgb / a` 反预乘
+                    // 会把极小的 alpha 放大并把 alpha 强制为 1，底栏就退化成一块纯色实心胶囊
+                    // （设置首页分类列表很短、延伸不到底栏时最明显）。
+                    // 注意：layerBackdrop 只录制「排在它之后」的链上内容，所以 background 必须写在它后面。
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .layerBackdrop(navBackdrop)
+                            .background(animatedBgColor)
+                    ) {
+                        DotMatrixBackground(isDark = isDark)
 
-                    NavHost(
+                        NavHost(
                             navController = navController,
                             startDestination = "main",
                             modifier = Modifier.fillMaxSize(),
@@ -413,40 +382,25 @@ class MainActivity : ComponentActivity() {
                                                 onManageCoursesClick = { navController.navigate("course_management") },
                                                 onManageTimetablesClick = { navController.navigate("timetable_list") },
                                                 onScheduleSettingsClick = { navController.navigate("schedule_settings") },
-                                                onGlobalSettingsClick = { navController.navigate("global_settings") },
                                                 onEditCourse = { courseToEdit = it; showAddDialog = true },
                                                 onWebViewImportClick = { navController.navigate("webview_import") },
                                                 onCsvImportClick = { navController.navigate("webview_import?stage=csv") },
                                                 onShareCodeClick = { showShareCodeDialog = true },
-                                                onCreateScheduleClick = { showCreateScheduleDialog = true },
-                                                onReminderSettingsClick = { navController.navigate("reminder_settings") },
-                                                onDataManagementClick = { navController.navigate("data_management") }
+                                                onCreateScheduleClick = { showCreateScheduleDialog = true }
+                                            )
+                                        }
+                                        1 -> {
+                                            GlobalSettingsScreen(
+                                                viewModel = viewModel,
+                                                isDark = isDark,
+                                                levelState = settingsLevelState,
+                                                onAdjustCourseClick = { navController.navigate("adjust_course") },
+                                                onMoreAppearanceClick = { navController.navigate("appearance_settings") }
                                             )
                                         }
                                         else -> {
                                             ProfileScreen(
                                                 isDark = isDark,
-                                                onThemeToggle = { viewModel.toggleTheme(it) },
-                                                onShowAnnouncementClick = {
-                                                     if (announcementDialogTitle.isNotEmpty()) {
-                                                         showAnnouncementDialog = true
-                                                     } else {
-                                                         Toast.makeText(context, "正在获取公告...", Toast.LENGTH_SHORT).show()
-                                                         coroutineScope.launch {
-                                                             val result = fetchAnnouncement()
-                                                             if (result != null) {
-                                                                 val (id, title, content) = result
-                                                                 announcementDialogTitle = title
-                                                                 announcementDialogContent = content
-                                                                 showAnnouncementDialog = true
-                                                             } else {
-                                                                 Toast.makeText(context, "无法获取公告，请稍后再试", Toast.LENGTH_SHORT).show()
-                                                             }
-                                                         }
-                                                     }
-                                                 },
-                                                onHelpSearchClick = { navController.navigate("help_search") },
-                                                onAppearanceSettingsClick = { navController.navigate("appearance_settings") },
                                                 onCheckUpdateClick = {
                                                     if (!isCheckingManualUpdate) {
                                                         isCheckingManualUpdate = true
@@ -564,23 +518,6 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            composable("data_management") {
-                                DataManagementScreen(
-                                    viewModel = viewModel,
-                                    isDark = isDark,
-                                    onBack = { navController.popBackStack() }
-                                )
-                            }
-
-                            composable("global_settings") {
-                                GlobalSettingsScreen(
-                                    viewModel = viewModel,
-                                    isDark = isDark,
-                                    onBack = { navController.popBackStack() },
-                                    onAdjustCourseClick = { navController.navigate("adjust_course") }
-                                )
-                            }
-
                             composable("adjust_course") {
                                 AdjustCourseScreen(viewModel = viewModel, isDark = isDark, onBack = { navController.popBackStack() })
                             }
@@ -633,27 +570,16 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            composable("help_search") {
-                                HelpSearchScreen(
-                                    isDark = isDark,
-                                    onBack = { navController.popBackStack() },
-                                    onNavigateToReminderSettings = { navController.navigate("reminder_settings") },
-                                    onNavigateToGlobalSettings = { navController.navigate("global_settings") }
-                                )
-                            }
+                        }
 
-                            composable("reminder_settings") {
-                                ReminderSettingsScreen(
-                                    viewModel = viewModel,
-                                    isDark = isDark,
-                                    onBack = { navController.popBackStack() }
-                                )
-                            }
+                        // 背景采样层到此结束：底栏必须作为它的兄弟节点叠在上方，
+                        // 否则底栏自身会被录进 backdrop，产生自采样。
                         }
 
                         // 将底栏放置在 NavHost 同级的 Box 中，作为顶层 Overlay
                         // 只在 "main" 路由下显示（简单起见，这里演示主逻辑）
                         val floatingBottomBar by viewModel.floatingBottomBar.collectAsState()
+                        val floatingBarLiquidGlass by viewModel.floatingBarLiquidGlass.collectAsState()
                         val navBackStackEntry by navController.currentBackStackEntryAsState()
                         if (navBackStackEntry?.destination?.route == "main") {
                             Box(
@@ -664,12 +590,15 @@ class MainActivity : ComponentActivity() {
                                 BottomNavBar(
                                     isDark = isDark,
                                     isFloating = floatingBottomBar,
+                                    liquidGlass = floatingBarLiquidGlass,
+                                    backdrop = navBackdrop,
                                     currentTab = currentTab,
                                     onTabSelected = { currentTab = it }
                                 )
                             }
                         }
                     }
+                }
                 }
 
                 if (showAddDialog) {
@@ -717,15 +646,6 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                if (showAnnouncementDialog) {
-                    AnnouncementDialog(
-                        title = announcementDialogTitle,
-                        content = announcementDialogContent,
-                        isDark = isDark,
-                        onDismiss = { showAnnouncementDialog = false }
-                    )
-                }
-
                 if (updateInfoToShow != null) {
                     UpdateDialog(
                         updateInfo = updateInfoToShow!!,
@@ -760,6 +680,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             }
+            }
         }
 
     override fun onDestroy() {
@@ -781,12 +702,6 @@ class MainActivity : ComponentActivity() {
         val changelog: String,
         val apkUrl: String,
         val forceUpdate: Boolean
-    )
-
-    data class AnnouncementInfo(
-        val id: String,
-        val title: String,
-        val content: String
     )
 
     private var downloadId: Long = -1
@@ -1044,40 +959,6 @@ class MainActivity : ComponentActivity() {
             connection?.disconnect()
         }
     }
-
-    private suspend fun fetchAnnouncement(): AnnouncementInfo? = withContext(Dispatchers.IO) {
-        var connection: HttpURLConnection? = null
-        try {
-            val url = URL("https://www.lingflame.cn/announcement.json")
-            connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 8000
-            connection.readTimeout = 8000
-            
-            if (connection.responseCode == 200) {
-                val reader = BufferedReader(InputStreamReader(connection.inputStream))
-                val response = StringBuilder()
-                var line: String?
-                while (reader.readLine().also { line = it } != null) {
-                    response.append(line)
-                }
-                
-                val jsonObject = JSONObject(response.toString())
-                AnnouncementInfo(
-                    id = jsonObject.getString("id"),
-                    title = jsonObject.getString("title"),
-                    content = jsonObject.getString("content")
-                )
-            } else {
-                null
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
-        } finally {
-            connection?.disconnect()
-        }
-    }
 }
 
 @Composable
@@ -1091,74 +972,80 @@ fun UpdateDialog(
     val bgColor = if (isDark) Color(0xFF18181B) else Color.White
     val textColor = if (isDark) Color.White else Color.Black
 
-    Dialog(onDismissRequest = { if (!updateInfo.forceUpdate) onDismiss() }) {
-        Surface(shape = RoundedCornerShape(12.dp), color = bgColor, modifier = Modifier.padding(16.dp)) {
-            Column(modifier = Modifier.padding(24.dp)) {
+    StyleDialog(
+        show = true,
+        onDismissRequest = { if (!updateInfo.forceUpdate) onDismiss() },
+        title = "发现新版本: ${updateInfo.versionName}",
+        materialShape = RoundedCornerShape(12.dp),
+        materialColor = bgColor,
+        materialOuterModifier = Modifier.padding(16.dp),
+        materialContentPadding = 24.dp,
+    ) { renderTitle ->
+            if (renderTitle) {
                 Text("发现新版本: ${updateInfo.versionName}", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = textColor)
                 Spacer(modifier = Modifier.height(16.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 200.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    val lines = updateInfo.changelog.split("\n")
-                    lines.forEach { line ->
-                        if (line.trim().isEmpty()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                        } else {
-                            val isHighlight = line.contains("官网") || line.contains("http") || 
-                                              line.contains("https") || line.contains("重要") || 
-                                              line.contains("⚠️") || line.contains("下载")
-                            if (isHighlight) {
-                                Surface(
-                                    color = if (isSystemInDarkTheme()) Color(0xFF3F2D0B) else Color(0xFFFEF3C7),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = line,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = if (isSystemInDarkTheme()) Color(0xFFFBBF24) else Color(0xFFD97706),
-                                        lineHeight = 22.sp,
-                                        modifier = Modifier.padding(12.dp)
-                                    )
-                                }
-                            } else {
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 200.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                val lines = updateInfo.changelog.split("\n")
+                lines.forEach { line ->
+                    if (line.trim().isEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                    } else {
+                        val isHighlight = line.contains("官网") || line.contains("http") || 
+                                          line.contains("https") || line.contains("重要") || 
+                                          line.contains("⚠️") || line.contains("下载")
+                        if (isHighlight) {
+                            Surface(
+                                color = if (isSystemInDarkTheme()) Color(0xFF3F2D0B) else Color(0xFFFEF3C7),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                            ) {
                                 Text(
                                     text = line,
-                                    fontSize = 14.sp,
-                                    color = textColor.copy(alpha = 0.8f),
-                                    lineHeight = 20.sp,
-                                    modifier = Modifier.padding(vertical = 2.dp)
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isSystemInDarkTheme()) Color(0xFFFBBF24) else Color(0xFFD97706),
+                                    lineHeight = 22.sp,
+                                    modifier = Modifier.padding(12.dp)
                                 )
                             }
+                        } else {
+                            Text(
+                                text = line,
+                                fontSize = 14.sp,
+                                color = textColor.copy(alpha = 0.8f),
+                                lineHeight = 20.sp,
+                                modifier = Modifier.padding(vertical = 2.dp)
+                            )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(24.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (!updateInfo.forceUpdate) {
-                        TextButton(onClick = onSilence) { Text("不再提醒", color = Color(0xFFDC2626)) }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        TextButton(onClick = onDismiss) { Text("以后再说", color = textColor.copy(alpha = 0.5f)) }
-                    }
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!updateInfo.forceUpdate) {
+                    TextButton(onClick = onSilence) { Text("不再提醒", color = Color(0xFFDC2626)) }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = onConfirm,
-                        colors = ButtonDefaults.buttonColors(containerColor = textColor, contentColor = bgColor),
-                        shape = RoundedCornerShape(4.dp)
-                    ) {
-                        Text("立即更新")
-                    }
+                    TextButton(onClick = onDismiss) { Text("以后再说", color = textColor.copy(alpha = 0.5f)) }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = onConfirm,
+                    colors = ButtonDefaults.buttonColors(containerColor = textColor, contentColor = bgColor),
+                    shape = RoundedCornerShape(4.dp)
+                ) {
+                    Text("立即更新")
                 }
             }
-        }
     }
 }
 
@@ -1174,24 +1061,29 @@ fun DownloadProgressDialog(
     val textColor = if (isDark) Color.White else Color.Black
     val progressColor = if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
 
-    Dialog(onDismissRequest = { /* Prevent dismissal by clicking outside */ }) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = bgColor,
-            modifier = Modifier.padding(16.dp).fillMaxWidth()
-        ) {
+    StyleDialog(
+        show = true,
+        onDismissRequest = { /* Prevent dismissal by clicking outside */ },
+        title = "正在下载更新...",
+        materialShape = RoundedCornerShape(16.dp),
+        materialColor = bgColor,
+        materialOuterModifier = Modifier.padding(16.dp).fillMaxWidth(),
+        materialContentPadding = 24.dp,
+    ) { renderTitle ->
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = "正在下载更新...",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = textColor
-                )
+                if (renderTitle) {
+                    Text(
+                        text = "正在下载更新...",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = textColor
+                    )
 
-                Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
+                }
 
                 LinearProgressIndicator(
                     progress = { progress },
@@ -1228,6 +1120,5 @@ fun DownloadProgressDialog(
                     Text("取消下载", color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
                 }
             }
-        }
     }
 }

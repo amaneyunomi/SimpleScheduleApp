@@ -39,3 +39,6 @@ Thumbs.db
 *.xlsx
 *.CSV
 *.XLSX
+
+# PR description drafts (not for the repo)
+Update-*.md
