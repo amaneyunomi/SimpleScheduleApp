@@ -12,7 +12,7 @@ android {
         applicationId = "com.seekai.simpleschedule"
         minSdk = 24
         targetSdk = 37
-        versionCode = 21
+        versionCode = 22
         versionName = "3.0.1.261222"
 
 

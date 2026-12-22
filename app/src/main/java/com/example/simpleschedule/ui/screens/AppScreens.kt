@@ -6650,7 +6650,7 @@ fun ProfileScreen(
             }
             "v${packageInfo.versionName}"
         } catch (e: Exception) {
-            "v2.6.3.0615"
+            "v3.0.1.261222"
         }
     }
 
