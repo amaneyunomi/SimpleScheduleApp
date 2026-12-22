@@ -169,7 +169,8 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     val cornerRadius = application.dataStore.data.map { it[SettingsKeys.CORNER_RADIUS] ?: 4f }.stateIn(viewModelScope, SharingStarted.Lazily, 4f)
     val hideTime = application.dataStore.data.map { it[SettingsKeys.HIDE_TIME] ?: false }.stateIn(viewModelScope, SharingStarted.Lazily, false)
     val bottomBlank = application.dataStore.data.map { it[SettingsKeys.BOTTOM_BLANK] ?: true }.stateIn(viewModelScope, SharingStarted.Lazily, true)
-    val vibration = application.dataStore.data.map { it[SettingsKeys.VIBRATION] ?: true }.stateIn(viewModelScope, SharingStarted.Lazily, true)
+    // 默认关闭：未写入过该偏好时取 false（stateIn 的初值也必须是 false，否则首帧会先显示开启再跳回关闭）
+    val vibration = application.dataStore.data.map { it[SettingsKeys.VIBRATION] ?: false }.stateIn(viewModelScope, SharingStarted.Lazily, false)
 
     val totalWeeks = application.dataStore.data.map { it[SettingsKeys.TOTAL_WEEKS] ?: 20 }.stateIn(viewModelScope, SharingStarted.Lazily, 20)
     val materialYou = application.dataStore.data.map { it[SettingsKeys.MATERIAL_YOU] ?: false }.stateIn(viewModelScope, SharingStarted.Lazily, false)
@@ -177,7 +178,8 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     val autoUpdate = application.dataStore.data.map { it[SettingsKeys.AUTO_UPDATE] ?: false }.stateIn(viewModelScope, SharingStarted.Lazily, false)
 
     val reminderEnabled = application.dataStore.data.map { it[SettingsKeys.REMINDER_ENABLED] ?: false }.stateIn(viewModelScope, SharingStarted.Lazily, false)
-    val reminderVoiceEnabled = application.dataStore.data.map { it[SettingsKeys.REMINDER_VOICE_ENABLED] ?: true }.stateIn(viewModelScope, SharingStarted.Lazily, true)
+    // 默认关闭：未写入过该偏好时取 false（stateIn 的初值也必须是 false，否则首帧会先显示开启再跳回关闭）
+    val reminderVoiceEnabled = application.dataStore.data.map { it[SettingsKeys.REMINDER_VOICE_ENABLED] ?: false }.stateIn(viewModelScope, SharingStarted.Lazily, false)
     val reminderNotifyEnabled = application.dataStore.data.map { it[SettingsKeys.REMINDER_NOTIFY_ENABLED] ?: true }.stateIn(viewModelScope, SharingStarted.Lazily, true)
     val reminderAdvanceMins = application.dataStore.data.map { it[SettingsKeys.REMINDER_ADVANCE_MINS] ?: 20 }.stateIn(viewModelScope, SharingStarted.Lazily, 20)
 

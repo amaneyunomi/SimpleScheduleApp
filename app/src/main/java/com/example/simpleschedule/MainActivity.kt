@@ -164,6 +164,7 @@ import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.simpleschedule.data.local.datastore.dataStore
+import com.example.simpleschedule.utils.UpdateChecker
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -406,27 +407,38 @@ class MainActivity : ComponentActivity() {
                                                         isCheckingManualUpdate = true
                                                         Toast.makeText(context, "正在检查更新...", Toast.LENGTH_SHORT).show()
                                                         coroutineScope.launch {
-                                                            val update = checkUpdate(UPDATE_URL)
+                                                            val update = checkUpdate()
                                                             isCheckingManualUpdate = false
-                                                            if (update != null) {
-                                                                val currentVersionCode = try {
-                                                                    val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-                                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                                                        packageInfo.longVersionCode.toInt()
-                                                                    } else {
-                                                                        @Suppress("DEPRECATION")
-                                                                        packageInfo.versionCode
-                                                                    }
-                                                                } catch (e: Exception) {
-                                                                    1
-                                                                }
-                                                                if (update.versionCode > currentVersionCode) {
-                                                                    updateInfoToShow = update
-                                                                } else {
-                                                                    Toast.makeText(context, "当前已经是最新版本喵！", Toast.LENGTH_SHORT).show()
-                                                                }
-                                                            } else {
+                                                            if (update == null) {
                                                                 Toast.makeText(context, "检查更新失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                                                            } else {
+                                                                // 当前应用版本来自 packageInfo.versionName，与 release tag 同格式，
+                                                                // 用「逐段数字比较」判断是否更新（不能用字典序）。
+                                                                val currentVersionName = try {
+                                                                    val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+                                                                    packageInfo.versionName ?: "0"
+                                                                } catch (e: Exception) {
+                                                                    "0"
+                                                                }
+                                                                // 「忽略本次」按 release tag 去重（字符串精确比较）。
+                                                                // 旧版本写的是 int key LAST_SILENCED_VERSION_CODE（存真正的
+                                                                // versionCode），语义已失效，这里不再读取，新写入只走 tag key。
+                                                                val silencedTag = try {
+                                                                    context.dataStore.data.first()[SettingsKeys.LAST_SILENCED_VERSION_TAG]
+                                                                } catch (e: Exception) {
+                                                                    null
+                                                                }
+                                                                when {
+                                                                    silencedTag != null && silencedTag == update.versionName -> {
+                                                                        Toast.makeText(context, "该版本已忽略，不再提醒喵", Toast.LENGTH_SHORT).show()
+                                                                    }
+                                                                    UpdateChecker.compareVersionNames(update.versionName, currentVersionName) > 0 -> {
+                                                                        updateInfoToShow = update
+                                                                    }
+                                                                    else -> {
+                                                                        Toast.makeText(context, "当前已经是最新版本喵！", Toast.LENGTH_SHORT).show()
+                                                                    }
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -656,11 +668,13 @@ class MainActivity : ComponentActivity() {
                             updateInfoToShow = null
                         },
                         onSilence = {
-                            val silencedCode = updateInfoToShow!!.versionCode
+                            // 「忽略本次」：记录被忽略的 release tag，后续检查到同一个
+                            // 版本时不再弹窗；新版本仍会正常提示。
+                            val silencedTag = updateInfoToShow!!.versionName
                             coroutineScope.launch {
                                 try {
                                     context.dataStore.edit {
-                                        it[SettingsKeys.LAST_SILENCED_VERSION_CODE] = silencedCode
+                                        it[SettingsKeys.LAST_SILENCED_VERSION_TAG] = silencedTag
                                     }
                                 } catch (e: Exception) {}
                             }
@@ -693,11 +707,23 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        const val UPDATE_URL = "https://www.lingflame.cn/update.json"
+        /** 更新检查改为检测 GitHub Releases（官方 API）。 */
+        const val GITHUB_RELEASES_URL = "https://api.github.com/repos/amaneyunomi/SimpleScheduleApp/releases"
+
+        /** 两次真实网络请求之间的最小间隔（毫秒），用于规避 GitHub API 速率限制。 */
+        const val UPDATE_CHECK_MIN_INTERVAL_MS = 60_000L
     }
 
+    /**
+     * 更新信息。
+     *
+     * - [versionName]：GitHub release 的 tag（如 `3.0.1.261222`），版本新旧比较一律用它。
+     * - [versionKey]：由 versionName 派生的稳定 Int 标识，保留供兼容与测试使用；
+     *   版本新旧比较与「忽略本次」去重都改用 [versionName]（tag 字符串）。
+     * - [forceUpdate]：GitHub Releases 没有「强制更新」概念，恒为 false。
+     */
     data class UpdateInfo(
-        val versionCode: Int,
+        val versionKey: Int,
         val versionName: String,
         val changelog: String,
         val apkUrl: String,
@@ -922,20 +948,34 @@ class MainActivity : ComponentActivity() {
         return File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "app-release.apk")
     }
 
-    private suspend fun checkUpdate(updateUrl: String): UpdateInfo? = withContext(Dispatchers.IO) {
+    /**
+     * 检查 GitHub Releases 是否有新版本。
+     *
+     * - 请求 URL：`https://api.github.com/repos/amaneyunomi/SimpleScheduleApp/releases`
+     * - **必须**带 `User-Agent` 请求头，否则 GitHub API 会返回 403。
+     * - 排除 `draft` / `prerelease`，取 tag 版本号最大的正式 release。
+     * - 附件用正则匹配 `.apk`，优先文件名含 `release` 的。
+     * - 速率限制：距上次真实网络请求不足 [UPDATE_CHECK_MIN_INTERVAL_MS] 时，
+     *   直接复用内存中的缓存结果，不重复打 GitHub API。
+     */
+    private suspend fun checkUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (lastUpdateCheckAt > 0L && now - lastUpdateCheckAt < UPDATE_CHECK_MIN_INTERVAL_MS) {
+            return@withContext lastUpdateCheckResult
+        }
+
         var connection: HttpURLConnection? = null
         try {
-            val cacheBusterUrl = if (updateUrl.contains("?")) {
-                "$updateUrl&_t=${System.currentTimeMillis()}"
-            } else {
-                "$updateUrl?_t=${System.currentTimeMillis()}"
-            }
-            val url = URL(cacheBusterUrl)
+            val url = URL(GITHUB_RELEASES_URL)
             connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
             connection.connectTimeout = 8000
             connection.readTimeout = 8000
-            
+            // GitHub API 硬性要求 User-Agent，缺失会返回 403
+            connection.setRequestProperty("User-Agent", "SimpleScheduleApp-Android")
+            connection.setRequestProperty("Accept", "application/vnd.github+json")
+            connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+
             if (connection.responseCode == 200) {
                 val reader = BufferedReader(InputStreamReader(connection.inputStream))
                 val response = StringBuilder()
@@ -943,25 +983,45 @@ class MainActivity : ComponentActivity() {
                 while (reader.readLine().also { line = it } != null) {
                     response.append(line)
                 }
-                
-                val jsonObject = JSONObject(response.toString())
-                UpdateInfo(
-                    versionCode = jsonObject.getInt("versionCode"),
-                    versionName = jsonObject.getString("versionName"),
-                    changelog = jsonObject.getString("changelog"),
-                    apkUrl = jsonObject.getString("apkUrl"),
-                    forceUpdate = jsonObject.optBoolean("forceUpdate", false)
-                )
+
+                val release = UpdateChecker.parseLatestRelease(response.toString())
+                if (release == null) {
+                    lastUpdateCheckAt = now
+                    lastUpdateCheckResult = null
+                    null
+                } else {
+                    val info = UpdateInfo(
+                        versionKey = UpdateChecker.versionKeyOf(release.tagName),
+                        versionName = release.tagName,
+                        changelog = release.body,
+                        apkUrl = release.apkUrl ?: "",
+                        // GitHub Releases 没有「强制更新」概念，恒为 false
+                        forceUpdate = false
+                    )
+                    lastUpdateCheckAt = now
+                    lastUpdateCheckResult = info
+                    info
+                }
             } else {
+                lastUpdateCheckAt = now
+                lastUpdateCheckResult = null
                 null
             }
         } catch (e: Exception) {
             e.printStackTrace()
+            lastUpdateCheckAt = now
+            lastUpdateCheckResult = null
             null
         } finally {
             connection?.disconnect()
         }
     }
+
+    /** 上一次真实网络请求的时间戳，用于规避 GitHub API 速率限制。 */
+    private var lastUpdateCheckAt: Long = 0L
+
+    /** 上一次检查结果（内存缓存）。 */
+    private var lastUpdateCheckResult: UpdateInfo? = null
 }
 
 @Composable

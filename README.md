@@ -40,7 +40,7 @@
 2.  确保 JDK 版本为 Java 21（或 Java 11+）。
 3.  克隆本项目到本地：
     ```bash
-    git clone https://github.com/OooBrickooO/SimpleScheduleApp.git
+    git clone https://github.com/amaneyunomi/SimpleScheduleApp.git
     ```
 4.  使用 Android Studio 打开项目，等待 Gradle 同步完成。
 5.  点击 Run 部署到手机或模拟器（要求 Android 7.0 / API 24 以上，最佳体验建议 Android 12 以上）。

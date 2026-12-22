@@ -151,7 +151,7 @@ object ReminderEngine {
         }
 
         val advanceMins = prefs[SettingsKeys.REMINDER_ADVANCE_MINS] ?: 20
-        val isVoiceOn = prefs[SettingsKeys.REMINDER_VOICE_ENABLED] ?: true
+        val isVoiceOn = prefs[SettingsKeys.REMINDER_VOICE_ENABLED] ?: false
         val isNotifyOn = prefs[SettingsKeys.REMINDER_NOTIFY_ENABLED] ?: true
 
         val savedId = prefs[SettingsKeys.CURRENT_SCHEDULE_ID] ?: return

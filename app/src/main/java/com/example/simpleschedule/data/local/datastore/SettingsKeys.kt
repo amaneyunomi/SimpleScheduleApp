@@ -163,6 +163,8 @@ object SettingsKeys {
     val LAST_CHECKED_UPDATE_DATE = stringPreferencesKey("last_checked_update_date")
     val SILENCE_UPDATE_NOTIFICATION = booleanPreferencesKey("silence_update_notification")
     val LAST_SILENCED_VERSION_CODE = intPreferencesKey("last_silenced_version_code")
+    // 「忽略本次」改用 GitHub release 的 tag 字符串去重（旧的 int key 仅保留给老数据）
+    val LAST_SILENCED_VERSION_TAG = stringPreferencesKey("last_silenced_version_tag")
     val DYNAMIC_ISLAND_ENABLED = booleanPreferencesKey("dynamic_island_enabled")
 
     // 提醒通知方式： "STANDARD" / "LIVE" / "XIAOMI_ISLAND"

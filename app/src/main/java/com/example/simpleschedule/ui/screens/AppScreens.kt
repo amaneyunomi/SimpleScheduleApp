@@ -2373,20 +2373,36 @@ fun GlobalSettingsScreen(
                 // 搜索结果反馈 / 空态
                 if (trimmedQuery.isNotEmpty()) {
                     if (!hasAnyMatch) {
-                        Text(
-                            "没有找到相关设置项",
-                            fontSize = 14.sp,
-                            color = textColor.copy(alpha = 0.6f),
-                            modifier = Modifier.padding(vertical = 24.dp, horizontal = 4.dp)
-                        )
+                        if (useMiuix) {
+                            MiuixText(
+                                text = "没有找到相关设置项",
+                                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                modifier = Modifier.padding(vertical = 24.dp, horizontal = 4.dp)
+                            )
+                        } else {
+                            Text(
+                                "没有找到相关设置项",
+                                fontSize = 14.sp,
+                                color = textColor.copy(alpha = 0.6f),
+                                modifier = Modifier.padding(vertical = 24.dp, horizontal = 4.dp)
+                            )
+                        }
                     } else {
-                        Text(
-                            if (matchedEntries.isEmpty()) "已显示匹配的分类" else "找到 ${matchedEntries.size} 个相关设置项",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = textColor.copy(alpha = 0.5f),
-                            modifier = Modifier.padding(bottom = 6.dp, start = 4.dp)
-                        )
+                        if (useMiuix) {
+                            MiuixText(
+                                text = if (matchedEntries.isEmpty()) "已显示匹配的分类" else "找到 ${matchedEntries.size} 个相关设置项",
+                                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                modifier = Modifier.padding(bottom = 6.dp, start = 4.dp)
+                            )
+                        } else {
+                            Text(
+                                if (matchedEntries.isEmpty()) "已显示匹配的分类" else "找到 ${matchedEntries.size} 个相关设置项",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = textColor.copy(alpha = 0.5f),
+                                modifier = Modifier.padding(bottom = 6.dp, start = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -2793,34 +2809,32 @@ private fun SettingsCategoryRow(
     borderColor: Color,
     onClick: () -> Unit
 ) {
+    if (LocalUseMiuix.current) {
+        // Miuix：整组由 SettingsGroupContainer 的 MiuixCard 包裹，行内改用官方 ArrowPreference
+        // （自带 Miuix 箭头、标题 / 摘要排版与按压反馈），不再画手工分隔线
+        MiuixArrowPreference(
+            title = category.title,
+            summary = category.subtitle,
+            startAction = { MiuixIcon(category.icon, contentDescription = null) },
+            onClick = onClick
+        )
+        return
+    }
     Row(
         modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (LocalUseMiuix.current) {
-            MiuixIcon(category.icon, contentDescription = null)
-        } else {
-            Icon(category.icon, contentDescription = null, tint = textColor.copy(alpha = 0.8f))
-        }
+        Icon(category.icon, contentDescription = null, tint = textColor.copy(alpha = 0.8f))
         Spacer(modifier = Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
-            if (LocalUseMiuix.current) {
-                MiuixText(text = category.title)
-                MiuixText(text = category.subtitle)
-            } else {
-                Text(category.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(category.subtitle, fontSize = 11.sp, color = textColor.copy(alpha = 0.5f), lineHeight = 14.sp)
-            }
+            Text(category.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(category.subtitle, fontSize = 11.sp, color = textColor.copy(alpha = 0.5f), lineHeight = 14.sp)
         }
-        if (LocalUseMiuix.current) {
-            MiuixIcon(Icons.Rounded.ChevronRight, contentDescription = null)
-        } else {
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = textColor.copy(alpha = 0.4f))
-        }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = textColor.copy(alpha = 0.4f))
     }
     if (showBottomBorder) {
-        if (LocalUseMiuix.current) MiuixHorizontalDivider() else Divider(color = borderColor, thickness = 0.5.dp)
+        Divider(color = borderColor, thickness = 0.5.dp)
     }
 }
 
@@ -2833,28 +2847,28 @@ private fun SettingsSearchResultRow(
     borderColor: Color,
     onClick: () -> Unit
 ) {
+    if (LocalUseMiuix.current) {
+        // Miuix：与分类行一致，使用官方 ArrowPreference（标题 + 「在 X 中」摘要 + Miuix 箭头）
+        MiuixArrowPreference(
+            title = title,
+            summary = "在「$categoryTitle」中",
+            onClick = onClick
+        )
+        return
+    }
     Row(
         modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            if (LocalUseMiuix.current) {
-                MiuixText(text = title)
-                MiuixText(text = "在「$categoryTitle」中")
-            } else {
-                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("在「$categoryTitle」中", fontSize = 11.sp, color = textColor.copy(alpha = 0.5f), lineHeight = 14.sp)
-            }
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text("在「$categoryTitle」中", fontSize = 11.sp, color = textColor.copy(alpha = 0.5f), lineHeight = 14.sp)
         }
-        if (LocalUseMiuix.current) {
-            MiuixIcon(Icons.Rounded.ChevronRight, contentDescription = null)
-        } else {
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = textColor.copy(alpha = 0.4f))
-        }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = textColor.copy(alpha = 0.4f))
     }
     if (showBottomBorder) {
-        if (LocalUseMiuix.current) MiuixHorizontalDivider() else Divider(color = borderColor, thickness = 0.5.dp)
+        Divider(color = borderColor, thickness = 0.5.dp)
     }
 }
 
@@ -6670,10 +6684,10 @@ fun ProfileScreen(
             // Miuix 自带 systemBars 顶部内边距；根 Column 已经 statusBarsPadding，
             // 这里把顶部 inset 消费掉，避免出现两倍状态栏留白。
             Box(modifier = Modifier.consumeWindowInsets(WindowInsets.systemBars.only(WindowInsetsSides.Top))) {
-                MiuixTopAppBar(title = "管理")
+                MiuixTopAppBar(title = "关于")
             }
         } else {
-            Text("管理", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = textColor)
+            Text("关于", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = textColor)
         }
         Spacer(modifier = Modifier.height(32.dp))
 
@@ -6752,7 +6766,7 @@ fun ProfileScreen(
                 showBottomBorder = false,
                 textColor = textColor,
                 borderColor = borderColor,
-                onClick = { uriHandler.openUri("https://github.com/OooBrickooO/SimpleScheduleApp") }
+                onClick = { uriHandler.openUri("https://github.com/amaneyunomi/SimpleScheduleApp") }
             )
         }
     }

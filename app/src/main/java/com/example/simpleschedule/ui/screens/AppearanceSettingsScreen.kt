@@ -32,6 +32,12 @@ import com.example.simpleschedule.ui.miuix.LocalUseMiuix
 import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
+import top.yukonga.miuix.kmp.basic.Text as MiuixText
+import top.yukonga.miuix.kmp.basic.SmallTitle as MiuixSmallTitle
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.Slider as MiuixSlider
+import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixHorizontalDivider
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -53,6 +59,8 @@ fun AppearanceSettingsScreen(viewModel: ScheduleViewModel, isDark: Boolean, onBa
 
     val predictiveBackEnabled by viewModel.predictiveBackEnabled.collectAsState()
     val backModifier = AppBackHandler(predictiveBackEnabled) { onBack() }
+
+    val useMiuix = LocalUseMiuix.current
 
     Column(modifier = Modifier.fillMaxSize().then(backModifier).background(if(isDark) BgDark else BgLight)) {
         if (LocalUseMiuix.current) {
@@ -81,57 +89,104 @@ fun AppearanceSettingsScreen(viewModel: ScheduleViewModel, isDark: Boolean, onBa
             
             // Global Accent Color Module
             item {
-                Text("全局主色调 (Accent Color)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = textColor.copy(alpha = 0.6f), modifier = Modifier.padding(bottom = 8.dp))
-                Box(modifier = Modifier.fillMaxWidth().background(surfaceColor, RoundedCornerShape(12.dp)).border(0.5.dp, borderColor, RoundedCornerShape(12.dp)).padding(16.dp)) {
-                    Column {
+                val presetColors = listOf(
+                    -1L to Color.Transparent, // Default
+                    0xFFE63946 to Color(0xFFE63946), // Red
+                    0xFF457B9D to Color(0xFF457B9D), // Blue
+                    0xFF2A9D8F to Color(0xFF2A9D8F), // Green
+                    0xFF9B5DE5 to Color(0xFF9B5DE5)  // Purple
+                )
+                if (useMiuix) {
+                    MiuixSmallTitle(text = "全局主色调 (Accent Color)")
+                    MiuixCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val presetColors = listOf(
-                                -1L to Color.Transparent, // Default
-                                0xFFE63946 to Color(0xFFE63946), // Red
-                                0xFF457B9D to Color(0xFF457B9D), // Blue
-                                0xFF2A9D8F to Color(0xFF2A9D8F), // Green
-                                0xFF9B5DE5 to Color(0xFF9B5DE5)  // Purple
-                            )
                             presetColors.forEach { (value, color) ->
                                 val isSelected = accentColor == value
                                 Box(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(if (value == -1L) (if(isDark) Color.DarkGray else Color.LightGray) else color)
-                                        .border(if (isSelected) 2.dp else 0.dp, if (isSelected) textColor else Color.Transparent, CircleShape)
+                                        .background(if (value == -1L) MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = 0.15f) else color)
+                                        .border(if (isSelected) 2.dp else 0.dp, if (isSelected) MiuixTheme.colorScheme.primary else Color.Transparent, CircleShape)
                                         .clickable { viewModel.updateSetting(SettingsKeys.ACCENT_COLOR, value) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (value == -1L) {
-                                        Text("默认", fontSize = 10.sp, color = if(isDark) Color.White else Color.Black)
+                                        MiuixText("默认", fontSize = 10.sp, color = MiuixTheme.colorScheme.onSurface)
                                     }
                                 }
                             }
-                            
+
                             // Custom color toggle button
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(CircleShape)
-                                    .background(surfaceColor)
-                                    .border(1.dp, textColor, CircleShape)
+                                    .background(MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = 0.15f))
+                                    .border(1.dp, MiuixTheme.colorScheme.onSurfaceSecondary, CircleShape)
                                     .clickable { showCustomAccent = !showCustomAccent },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("自定义", fontSize = 9.sp, color = textColor)
+                                MiuixText("自定义", fontSize = 9.sp, color = MiuixTheme.colorScheme.onSurface)
                             }
                         }
-                    if (showCustomAccent) {
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("拖动以自定义颜色", fontSize = 12.sp, color = textColor.copy(alpha = 0.5f))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        SingleColorGamutSelector(isDark = isDark) { customColor ->
-                            // Convert Android Color to ARGB Long
-                            val argb = (customColor.value.toLong() shr 32)
-                            viewModel.updateSetting(SettingsKeys.ACCENT_COLOR, argb)
+                        if (showCustomAccent) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            MiuixText("拖动以自定义颜色", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceSecondary)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            SingleColorGamutSelector(isDark = isDark) { customColor ->
+                                // Convert Android Color to ARGB Long
+                                val argb = (customColor.value.toLong() shr 32)
+                                viewModel.updateSetting(SettingsKeys.ACCENT_COLOR, argb)
+                            }
                         }
                     }
+                } else {
+                    Text("全局主色调 (Accent Color)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = textColor.copy(alpha = 0.6f), modifier = Modifier.padding(bottom = 8.dp))
+                    Box(modifier = Modifier.fillMaxWidth().background(surfaceColor, RoundedCornerShape(12.dp)).border(0.5.dp, borderColor, RoundedCornerShape(12.dp)).padding(16.dp)) {
+                        Column {
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                presetColors.forEach { (value, color) ->
+                                    val isSelected = accentColor == value
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(if (value == -1L) (if(isDark) Color.DarkGray else Color.LightGray) else color)
+                                            .border(if (isSelected) 2.dp else 0.dp, if (isSelected) textColor else Color.Transparent, CircleShape)
+                                            .clickable { viewModel.updateSetting(SettingsKeys.ACCENT_COLOR, value) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (value == -1L) {
+                                            Text("默认", fontSize = 10.sp, color = if(isDark) Color.White else Color.Black)
+                                        }
+                                    }
+                                }
+
+                                // Custom color toggle button
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(surfaceColor)
+                                        .border(1.dp, textColor, CircleShape)
+                                        .clickable { showCustomAccent = !showCustomAccent },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("自定义", fontSize = 9.sp, color = textColor)
+                                }
+                            }
+                        if (showCustomAccent) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text("拖动以自定义颜色", fontSize = 12.sp, color = textColor.copy(alpha = 0.5f))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            SingleColorGamutSelector(isDark = isDark) { customColor ->
+                                // Convert Android Color to ARGB Long
+                                val argb = (customColor.value.toLong() shr 32)
+                                viewModel.updateSetting(SettingsKeys.ACCENT_COLOR, argb)
+                            }
+                        }
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(24.dp))
@@ -139,11 +194,14 @@ fun AppearanceSettingsScreen(viewModel: ScheduleViewModel, isDark: Boolean, onBa
 
             // Gamut Color Selection Module
             item {
-                Text("课程颜色分配池 (Gamut Pool)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = textColor.copy(alpha = 0.6f), modifier = Modifier.padding(bottom = 8.dp))
-                Box(modifier = Modifier.fillMaxWidth().background(surfaceColor, RoundedCornerShape(12.dp)).border(0.5.dp, borderColor, RoundedCornerShape(12.dp)).padding(16.dp)) {
-                    Column {
-                        Text("在下方色域图中拖动光圈，实时圈选生成属于你的 10 种课表随机颜色！", fontSize = 12.sp, color = textColor.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 16.dp))
-                        
+                // Parse current pool
+                val currentPool = if (courseColorPoolString.isBlank()) emptyList() else courseColorPoolString.split(",").mapNotNull { it.toULongOrNull()?.let { v -> Color(v) } }
+
+                if (useMiuix) {
+                    MiuixSmallTitle(text = "课程颜色分配池 (Gamut Pool)")
+                    MiuixCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
+                        MiuixText("在下方色域图中拖动光圈，实时圈选生成属于你的 10 种课表随机颜色！", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceSecondary, modifier = Modifier.padding(bottom = 16.dp))
+
                         ColorGamutSelector(
                             isDark = isDark,
                             onColorsGenerated = { colors ->
@@ -153,29 +211,64 @@ fun AppearanceSettingsScreen(viewModel: ScheduleViewModel, isDark: Boolean, onBa
                         )
 
                         Spacer(modifier = Modifier.height(20.dp))
-                        Text("当前池子预览:", fontSize = 12.sp, color = textColor.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 8.dp))
-                        
-                        // Parse current pool
-                        val currentPool = if (courseColorPoolString.isBlank()) emptyList() else courseColorPoolString.split(",").mapNotNull { it.toULongOrNull()?.let { v -> Color(v) } }
-                        
+                        MiuixText("当前池子预览:", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceSecondary, modifier = Modifier.padding(bottom = 8.dp))
+
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (currentPool.isEmpty()) {
-                                Text("默认主题色", fontSize = 12.sp, color = textColor)
+                                MiuixText("默认主题色", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurface)
                             } else {
                                 currentPool.forEach { color ->
                                     Box(modifier = Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(4.dp)).background(color))
                                 }
                             }
                         }
-                        
+
                         if (currentPool.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                "恢复默认课表颜色", 
-                                fontSize = 12.sp, 
-                                color = MaterialTheme.colorScheme.error,
+                            MiuixText(
+                                "恢复默认课表颜色",
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.error,
                                 modifier = Modifier.clickable { viewModel.updateSetting(SettingsKeys.COURSE_COLOR_POOL, "") }
                             )
+                        }
+                    }
+                } else {
+                    Text("课程颜色分配池 (Gamut Pool)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = textColor.copy(alpha = 0.6f), modifier = Modifier.padding(bottom = 8.dp))
+                    Box(modifier = Modifier.fillMaxWidth().background(surfaceColor, RoundedCornerShape(12.dp)).border(0.5.dp, borderColor, RoundedCornerShape(12.dp)).padding(16.dp)) {
+                        Column {
+                            Text("在下方色域图中拖动光圈，实时圈选生成属于你的 10 种课表随机颜色！", fontSize = 12.sp, color = textColor.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 16.dp))
+
+                            ColorGamutSelector(
+                                isDark = isDark,
+                                onColorsGenerated = { colors ->
+                                    val joined = colors.joinToString(",") { it.value.toString() }
+                                    viewModel.updateSetting(SettingsKeys.COURSE_COLOR_POOL, joined)
+                                }
+                            )
+
+                            Spacer(modifier = Modifier.height(20.dp))
+                            Text("当前池子预览:", fontSize = 12.sp, color = textColor.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 8.dp))
+
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (currentPool.isEmpty()) {
+                                    Text("默认主题色", fontSize = 12.sp, color = textColor)
+                                } else {
+                                    currentPool.forEach { color ->
+                                        Box(modifier = Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(4.dp)).background(color))
+                                    }
+                                }
+                            }
+
+                            if (currentPool.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Text(
+                                    "恢复默认课表颜色",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.clickable { viewModel.updateSetting(SettingsKeys.COURSE_COLOR_POOL, "") }
+                                )
+                            }
                         }
                     }
                 }
@@ -184,29 +277,54 @@ fun AppearanceSettingsScreen(viewModel: ScheduleViewModel, isDark: Boolean, onBa
 
             // Existing Grid Settings
             item {
-                Text("网格属性 (Grid Settings)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = textColor.copy(alpha = 0.6f), modifier = Modifier.padding(bottom = 8.dp))
-                Box(modifier = Modifier.fillMaxWidth().background(surfaceColor, RoundedCornerShape(12.dp)).border(0.5.dp, borderColor, RoundedCornerShape(12.dp))) {
-                    Column {
+                if (useMiuix) {
+                    MiuixSmallTitle(text = "网格属性 (Grid Settings)")
+                    MiuixCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                         SettingCheckboxItem(title = "隐藏格子内的时间显示", checked = hideTime, onCheckedChange = { viewModel.updateSetting(SettingsKeys.HIDE_TIME, it) }, textColor = textColor, borderColor = borderColor, isDark = isDark)
 
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text("课程格子高度 (${cellHeightDp.roundToInt()}dp)", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor)
-                            Slider(
+                            MiuixText("课程格子高度 (${cellHeightDp.roundToInt()}dp)", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
+                            MiuixSlider(
                                 value = cellHeightDp,
                                 onValueChange = { viewModel.updateSetting(SettingsKeys.CELL_HEIGHT, it) },
-                                valueRange = 40f..100f,
-                                colors = SliderDefaults.colors(thumbColor = textColor, activeTrackColor = textColor, inactiveTrackColor = textColor.copy(alpha = 0.2f))
+                                valueRange = 40f..100f
                             )
                         }
-                        HorizontalDivider(color = borderColor, thickness = 0.5.dp)
+                        MiuixHorizontalDivider()
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text("格子圆角半径 (${cornerRadiusDp.roundToInt()}dp)", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor)
-                            Slider(
+                            MiuixText("格子圆角半径 (${cornerRadiusDp.roundToInt()}dp)", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
+                            MiuixSlider(
                                 value = cornerRadiusDp,
                                 onValueChange = { viewModel.updateSetting(SettingsKeys.CORNER_RADIUS, it) },
-                                valueRange = 0f..24f,
-                                colors = SliderDefaults.colors(thumbColor = textColor, activeTrackColor = textColor, inactiveTrackColor = textColor.copy(alpha = 0.2f))
+                                valueRange = 0f..24f
                             )
+                        }
+                    }
+                } else {
+                    Text("网格属性 (Grid Settings)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = textColor.copy(alpha = 0.6f), modifier = Modifier.padding(bottom = 8.dp))
+                    Box(modifier = Modifier.fillMaxWidth().background(surfaceColor, RoundedCornerShape(12.dp)).border(0.5.dp, borderColor, RoundedCornerShape(12.dp))) {
+                        Column {
+                            SettingCheckboxItem(title = "隐藏格子内的时间显示", checked = hideTime, onCheckedChange = { viewModel.updateSetting(SettingsKeys.HIDE_TIME, it) }, textColor = textColor, borderColor = borderColor, isDark = isDark)
+
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text("课程格子高度 (${cellHeightDp.roundToInt()}dp)", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor)
+                                Slider(
+                                    value = cellHeightDp,
+                                    onValueChange = { viewModel.updateSetting(SettingsKeys.CELL_HEIGHT, it) },
+                                    valueRange = 40f..100f,
+                                    colors = SliderDefaults.colors(thumbColor = textColor, activeTrackColor = textColor, inactiveTrackColor = textColor.copy(alpha = 0.2f))
+                                )
+                            }
+                            HorizontalDivider(color = borderColor, thickness = 0.5.dp)
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text("格子圆角半径 (${cornerRadiusDp.roundToInt()}dp)", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor)
+                                Slider(
+                                    value = cornerRadiusDp,
+                                    onValueChange = { viewModel.updateSetting(SettingsKeys.CORNER_RADIUS, it) },
+                                    valueRange = 0f..24f,
+                                    colors = SliderDefaults.colors(thumbColor = textColor, activeTrackColor = textColor, inactiveTrackColor = textColor.copy(alpha = 0.2f))
+                                )
+                            }
                         }
                     }
                 }
