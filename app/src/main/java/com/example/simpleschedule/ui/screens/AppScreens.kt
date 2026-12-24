@@ -8035,7 +8035,7 @@ fun ProfileScreen(
             }
             "v${packageInfo.versionName}"
         } catch (e: Exception) {
-            "v3.0.1.261222"
+            "v3.0.2.261224"
         }
     }
 
