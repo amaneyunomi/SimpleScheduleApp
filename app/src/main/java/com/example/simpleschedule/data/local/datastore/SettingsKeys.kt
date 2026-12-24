@@ -159,6 +159,9 @@ object SettingsKeys {
     val REMINDER_ADVANCE_MINS = intPreferencesKey("reminder_advance_mins")
 
     val WIDGET_TRANSLUCENT = booleanPreferencesKey("widget_translucent")
+    val WIDGET_FULL_TRANSPARENT = booleanPreferencesKey("widget_full_transparent")
+    val WIDGET_CARD_COLOR = longPreferencesKey("widget_card_color")
+    val WIDGET_EMPTY_IMAGE_PATH = stringPreferencesKey("widget_empty_image_path")
     val LAST_SEEN_ANNOUNCEMENT_VERSION = stringPreferencesKey("last_seen_announcement_version")
     val LAST_CHECKED_UPDATE_DATE = stringPreferencesKey("last_checked_update_date")
     val SILENCE_UPDATE_NOTIFICATION = booleanPreferencesKey("silence_update_notification")

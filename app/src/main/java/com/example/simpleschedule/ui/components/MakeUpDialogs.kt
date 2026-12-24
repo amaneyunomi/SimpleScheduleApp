@@ -33,7 +33,18 @@ import com.example.simpleschedule.ui.theme.TextDark
 import com.example.simpleschedule.ui.theme.TextLight
 import com.example.simpleschedule.utils.formatDateForDisplay
 import com.example.simpleschedule.utils.showDatePicker
+import com.example.simpleschedule.ui.miuix.LocalUseMiuix
 import com.example.simpleschedule.ui.miuix.StyleDialog
+import top.yukonga.miuix.kmp.basic.Button as MiuixButton
+import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
+import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
+import top.yukonga.miuix.kmp.basic.Text as MiuixText
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.miuixShape
+import top.yukonga.miuix.kmp.window.WindowBottomSheet as MiuixWindowBottomSheet
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -56,6 +67,130 @@ fun MakeUpManagerBottomSheet(
     val deleteColor = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
 
     var showAddDialog by remember { mutableStateOf(false) }
+    val useMiuix = LocalUseMiuix.current
+
+    if (useMiuix) {
+        MiuixWindowBottomSheet(
+            show = true,
+            title = "节假日调休管理",
+            startAction = if (onShowGuide != null) {
+                {
+                    MiuixIconButton(onClick = onShowGuide) {
+                        MiuixIcon(Icons.Rounded.HelpOutline, contentDescription = "使用指南", tint = MiuixTheme.colorScheme.primary)
+                    }
+                }
+            } else null,
+            endAction = {
+                MiuixTextButton(
+                    text = "新增",
+                    onClick = { showAddDialog = true },
+                    colors = MiuixButtonDefaults.textButtonColorsPrimary(),
+                    minHeight = 32.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                )
+            },
+            onDismissRequest = onDismiss,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 24.dp)
+                    .navigationBarsPadding()
+            ) {
+                MiuixText(
+                    text = "临时移动课表，并高亮框选调休上课日",
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+
+                if (makeUpRules.isEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        MiuixIcon(
+                            imageVector = Icons.Rounded.SwapHoriz,
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.4f),
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        MiuixText("暂无调休设置", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        MiuixText("可在右上角点击「新增」，或在主界面长按日期表头快速设置", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        if (onShowGuide != null) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            MiuixButton(
+                                onClick = onShowGuide,
+                                cornerRadius = 12.dp,
+                                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                            ) {
+                                MiuixIcon(Icons.Rounded.HelpOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                MiuixText("查看调休换课使用指南", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(makeUpRules, key = { it.id }) { rule ->
+                            MiuixCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f), miuixShape(6.dp))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                MiuixText("调休补课", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.primary)
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            MiuixText(formatDateForDisplay(rule.targetDate), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(deleteColor.copy(alpha = 0.12f), miuixShape(6.dp))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                MiuixText("被调原课", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = deleteColor)
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            MiuixText(formatDateForDisplay(rule.sourceDate), fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                        }
+                                    }
+                                    MiuixIconButton(onClick = { onDeleteRule(rule.id) }) {
+                                        MiuixIcon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = deleteColor)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (showAddDialog) {
+            AddMakeUpRuleDialog(
+                isDark = isDark,
+                initialTargetDate = "",
+                onDismiss = { showAddDialog = false },
+                onConfirm = { sourceDate, targetDate ->
+                    onAddRule(sourceDate, targetDate)
+                    showAddDialog = false
+                }
+            )
+        }
+        return
+    }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 

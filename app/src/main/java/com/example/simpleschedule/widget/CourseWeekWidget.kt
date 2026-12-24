@@ -29,6 +29,10 @@ import com.example.simpleschedule.data.local.datastore.SettingsKeys
 import com.example.simpleschedule.data.local.datastore.dataStore
 import com.example.simpleschedule.data.local.room.*
 import com.example.simpleschedule.ui.theme.getPalette
+import android.graphics.Bitmap
+import androidx.glance.Image as GlanceImage
+import androidx.glance.ImageProvider
+import androidx.glance.layout.ContentScale
 import kotlinx.coroutines.flow.firstOrNull
 import java.text.SimpleDateFormat
 import java.util.*
@@ -37,7 +41,10 @@ data class WeekWidgetData(
     val coursesByDay: Map<Int, List<DisplayCourse>>,
     val timeNodeMap: Map<Int, TimeNode>,
     val currentWeek: Int,
-    val isTranslucent: Boolean
+    val isTranslucent: Boolean,
+    val emptyImagePath: String = "",
+    val isFullTransparent: Boolean = false,
+    val cardColorArgb: Long = -1L
 )
 
 suspend fun loadWeekWidgetData(context: Context): WeekWidgetData {
@@ -45,6 +52,9 @@ suspend fun loadWeekWidgetData(context: Context): WeekWidgetData {
     val prefs = context.dataStore.data.firstOrNull()
     val savedId = prefs?.get(SettingsKeys.CURRENT_SCHEDULE_ID)
     val isTranslucent = prefs?.get(SettingsKeys.WIDGET_TRANSLUCENT) ?: false
+    val isFullTransparent = prefs?.get(SettingsKeys.WIDGET_FULL_TRANSPARENT) ?: false
+    val cardColorArgb = prefs?.get(SettingsKeys.WIDGET_CARD_COLOR) ?: -1L
+    val emptyImagePath = prefs?.get(SettingsKeys.WIDGET_EMPTY_IMAGE_PATH) ?: ""
 
     val scheduleGroups = appDao.getAllScheduleGroups().firstOrNull() ?: emptyList()
     val currentSchedule = scheduleGroups.find { it.id == savedId } ?: scheduleGroups.firstOrNull()
@@ -115,31 +125,42 @@ suspend fun loadWeekWidgetData(context: Context): WeekWidgetData {
         }
     }
 
-    return WeekWidgetData(coursesByDay, timeNodeMap, currentWeek, isTranslucent)
+    return WeekWidgetData(coursesByDay, timeNodeMap, currentWeek, isTranslucent, emptyImagePath, isFullTransparent, cardColorArgb)
 }
 
 class CourseWeekWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val data = loadWeekWidgetData(context)
+        val hasAnyCourse = data.coursesByDay.values.any { it.isNotEmpty() }
+        // 在 provideContent 之外解码共享位图，严格按目标尺寸与内存上限降采样（API 37 RemoteViews 安全）
+        val emptyBitmap = if (!hasAnyCourse && data.emptyImagePath.isNotBlank()) {
+            loadWidgetEmptyBitmap(context, data.emptyImagePath, maxWidthDp = 320, maxHeightDp = 320)
+        } else null
         provideContent {
-            CourseWeekWidgetContent(context, data)
+            CourseWeekWidgetContent(context, data, emptyBitmap)
         }
     }
 }
 
 @Composable
-fun CourseWeekWidgetContent(context: Context, data: WeekWidgetData) {
+fun CourseWeekWidgetContent(context: Context, data: WeekWidgetData, emptyBitmap: Bitmap? = null) {
     val intent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
     }
 
     val dayNames = listOf("一", "二", "三", "四", "五", "六", "日")
-    
+    val hasAnyCourse = data.coursesByDay.values.any { it.isNotEmpty() }
+    val containerColor = when {
+        data.isFullTransparent -> Color.Transparent
+        data.isTranslucent -> Color(0xCC18181B)
+        else -> Color(0xFF18181B)
+    }
+
     GlanceColumn(
         modifier = GlanceModifier.fillMaxSize()
             .appWidgetBackground()
             .cornerRadius(16.dp)
-            .glanceBackground(ColorProvider(if (data.isTranslucent) Color(0xCC18181B) else Color(0xFF18181B)))
+            .glanceBackground(ColorProvider(containerColor))
             .glancePadding(12.dp)
             .glanceClickable(actionStartActivity(intent))
     ) {
@@ -150,27 +171,62 @@ fun CourseWeekWidgetContent(context: Context, data: WeekWidgetData) {
             )
             Spacer(modifier = GlanceModifier.defaultWeight())
             GlanceText(
-                text = "全周视图",
+                text = if (hasAnyCourse) "全周视图" else "本周无课",
                 style = TextStyle(color = ColorProvider(Color.White.copy(alpha = 0.5f)), fontSize = 11.sp)
             )
         }
-        
+
         Spacer(modifier = GlanceModifier.height(10.dp))
-        
-        Row(modifier = GlanceModifier.fillMaxSize().defaultWeight()) {
-            (1..7).forEach { day ->
-                DayColumn(
-                    dayName = dayNames[day - 1],
-                    courses = data.coursesByDay[day] ?: emptyList(),
-                    isLast = day == 7
+
+        if (!hasAnyCourse && emptyBitmap != null) {
+            Box(
+                modifier = GlanceModifier.fillMaxSize().defaultWeight().cornerRadius(12.dp),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                GlanceImage(
+                    provider = ImageProvider(emptyBitmap),
+                    contentDescription = "本周无课",
+                    contentScale = ContentScale.Crop,
+                    modifier = GlanceModifier.fillMaxSize().cornerRadius(12.dp)
                 )
+                GlanceText(
+                    text = "本周没有课啦，好好放松喵~",
+                    style = TextStyle(
+                        color = ColorProvider(Color.White),
+                        fontSize = 12.sp,
+                        fontWeight = GlanceFontWeight.Bold,
+                        textAlign = GlanceTextAlign.Center
+                    ),
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .glanceBackground(ColorProvider(Color(0x66000000)))
+                        .glancePadding(vertical = 6.dp)
+                )
+            }
+        } else {
+            Row(modifier = GlanceModifier.fillMaxSize().defaultWeight()) {
+                (1..7).forEach { day ->
+                    DayColumn(
+                        dayName = dayNames[day - 1],
+                        courses = data.coursesByDay[day] ?: emptyList(),
+                        isLast = day == 7,
+                        isTranslucentCards = data.isFullTransparent || data.isTranslucent,
+                        cardColorArgb = data.cardColorArgb
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-fun RowScope.DayColumn(dayName: String, courses: List<DisplayCourse>, isLast: Boolean) {
+fun RowScope.DayColumn(
+    dayName: String,
+    courses: List<DisplayCourse>,
+    isLast: Boolean,
+    isTranslucentCards: Boolean = false,
+    cardColorArgb: Long = -1L
+) {
     GlanceColumn(
         modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -187,11 +243,14 @@ fun RowScope.DayColumn(dayName: String, courses: List<DisplayCourse>, isLast: Bo
                     val course = courses.find { node >= it.displayStartNode && node <= it.displayEndNode }
                     if (course != null) {
                         val palette = getPalette(course.course.colorTheme, isDark = true)
+                        val hasCustomColor = cardColorArgb != -1L
+                        val blockColor = if (hasCustomColor) Color(cardColorArgb.toInt()) else palette.accent
+                        val blockAlpha = if (hasCustomColor || isTranslucentCards) 0.7f else 0.9f
                         Box(
                             modifier = GlanceModifier
                                 .fillMaxWidth()
                                 .height(6.dp)
-                                .glanceBackground(ColorProvider(palette.accent.copy(alpha = 0.9f)))
+                                .glanceBackground(ColorProvider(blockColor.copy(alpha = blockAlpha)))
                                 .cornerRadius(2.dp)
                         ) {}
                     } else {
@@ -199,7 +258,7 @@ fun RowScope.DayColumn(dayName: String, courses: List<DisplayCourse>, isLast: Bo
                             modifier = GlanceModifier
                                 .fillMaxWidth()
                                 .height(6.dp)
-                                .glanceBackground(ColorProvider(Color.White.copy(alpha = 0.05f)))
+                                .glanceBackground(ColorProvider(Color.White.copy(alpha = if (isTranslucentCards) 0.08f else 0.05f)))
                         ) {}
                     }
                     Spacer(modifier = GlanceModifier.height(2.dp))

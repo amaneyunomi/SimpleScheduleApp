@@ -43,6 +43,9 @@ Thumbs.db
 # PR description drafts (not for the repo)
 Update-*.md
 
+# Handover docs for other agents (not for the repo)
+HANDOVER.md
+
 # Signing keys (never commit)
 *.jks
 *.keystore

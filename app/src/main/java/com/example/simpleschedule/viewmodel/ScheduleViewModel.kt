@@ -17,6 +17,7 @@ import android.annotation.SuppressLint
 import java.io.InputStream
 import jxl.Workbook
 import android.app.Application
+import android.net.Uri
 import android.app.DatePickerDialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -184,6 +185,9 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     val reminderAdvanceMins = application.dataStore.data.map { it[SettingsKeys.REMINDER_ADVANCE_MINS] ?: 20 }.stateIn(viewModelScope, SharingStarted.Lazily, 20)
 
     val widgetTranslucent = application.dataStore.data.map { it[SettingsKeys.WIDGET_TRANSLUCENT] ?: false }.stateIn(viewModelScope, SharingStarted.Lazily, false)
+    val widgetFullTransparent = application.dataStore.data.map { it[SettingsKeys.WIDGET_FULL_TRANSPARENT] ?: false }.stateIn(viewModelScope, SharingStarted.Lazily, false)
+    val widgetCardColor = application.dataStore.data.map { it[SettingsKeys.WIDGET_CARD_COLOR] ?: -1L }.stateIn(viewModelScope, SharingStarted.Lazily, -1L)
+    val widgetEmptyImagePath = application.dataStore.data.map { it[SettingsKeys.WIDGET_EMPTY_IMAGE_PATH] ?: "" }.stateIn(viewModelScope, SharingStarted.Lazily, "")
     val dynamicIslandEnabled = application.dataStore.data.map { it[SettingsKeys.DYNAMIC_ISLAND_ENABLED] ?: false }.stateIn(viewModelScope, SharingStarted.Lazily, false)
 
     // 提醒通知方式： STANDARD / LIVE / XIAOMI_ISLAND
@@ -381,7 +385,47 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             CourseWidget().updateAll(getApplication())
             CourseWidget2x2().updateAll(getApplication())
+            CourseWidget1x2().updateAll(getApplication())
+            CourseWidget1x4().updateAll(getApplication())
+            CourseWeekWidget().updateAll(getApplication())
             ReminderEngine.scheduleNextWidgetUpdate(getApplication(), appDao)
+        }
+    }
+
+    fun setWidgetEmptyImage(uri: Uri, onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val savedPath = withContext(Dispatchers.IO) {
+                saveWidgetEmptyImage(app, uri)
+            }
+            if (savedPath != null) {
+                app.dataStore.edit { it[SettingsKeys.WIDGET_EMPTY_IMAGE_PATH] = savedPath }
+                CourseWidget().updateAll(app)
+                CourseWidget2x2().updateAll(app)
+                CourseWidget1x2().updateAll(app)
+                CourseWidget1x4().updateAll(app)
+                CourseWeekWidget().updateAll(app)
+                onComplete(true)
+            } else {
+                onComplete(false)
+            }
+        }
+    }
+
+    fun clearWidgetEmptyImage(onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val oldPath = widgetEmptyImagePath.value
+            withContext(Dispatchers.IO) {
+                deleteWidgetEmptyImage(app, oldPath)
+            }
+            app.dataStore.edit { it[SettingsKeys.WIDGET_EMPTY_IMAGE_PATH] = "" }
+            CourseWidget().updateAll(app)
+            CourseWidget2x2().updateAll(app)
+            CourseWidget1x2().updateAll(app)
+            CourseWidget1x4().updateAll(app)
+            CourseWeekWidget().updateAll(app)
+            onComplete()
         }
     }
 

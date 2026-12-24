@@ -89,6 +89,30 @@
         </receiver>
 
         <receiver
+            android:name=".widget.CourseWidget1x2Receiver"
+            android:exported="true"
+            android:label="今日单卡 (1x2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/course_widget_1x2_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.CourseWidget1x4Receiver"
+            android:exported="true"
+            android:label="今日横条 (1x4)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/course_widget_1x4_info" />
+        </receiver>
+
+        <receiver
             android:name=".widget.CourseWeekWidgetReceiver"
             android:exported="true"
             android:label="全周课程表 (4x4)">

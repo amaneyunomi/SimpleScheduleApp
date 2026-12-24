@@ -62,7 +62,12 @@ fun AppearanceSettingsScreen(viewModel: ScheduleViewModel, isDark: Boolean, onBa
 
     val useMiuix = LocalUseMiuix.current
 
-    Column(modifier = Modifier.fillMaxSize().then(backModifier).background(if(isDark) BgDark else BgLight)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(backModifier)
+            .background(if (useMiuix) MiuixTheme.colorScheme.surface else if (isDark) BgDark else BgLight)
+    ) {
         if (LocalUseMiuix.current) {
             MiuixTopAppBar(
                 title = "更多外观设置",
@@ -99,7 +104,11 @@ fun AppearanceSettingsScreen(viewModel: ScheduleViewModel, isDark: Boolean, onBa
                 if (useMiuix) {
                     MiuixSmallTitle(text = "全局主色调 (Accent Color)")
                     MiuixCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             presetColors.forEach { (value, color) ->
                                 val isSelected = accentColor == value
                                 Box(
@@ -112,7 +121,7 @@ fun AppearanceSettingsScreen(viewModel: ScheduleViewModel, isDark: Boolean, onBa
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (value == -1L) {
-                                        MiuixText("默认", fontSize = 10.sp, color = MiuixTheme.colorScheme.onSurface)
+                                        MiuixText("默认", fontSize = 10.sp, maxLines = 1, color = MiuixTheme.colorScheme.onSurface)
                                     }
                                 }
                             }
@@ -120,14 +129,16 @@ fun AppearanceSettingsScreen(viewModel: ScheduleViewModel, isDark: Boolean, onBa
                             // Custom color toggle button
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
+                                    .height(36.dp)
+                                    .widthIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(18.dp))
                                     .background(MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = 0.15f))
-                                    .border(1.dp, MiuixTheme.colorScheme.onSurfaceSecondary, CircleShape)
-                                    .clickable { showCustomAccent = !showCustomAccent },
+                                    .border(1.dp, MiuixTheme.colorScheme.onSurfaceSecondary, RoundedCornerShape(18.dp))
+                                    .clickable { showCustomAccent = !showCustomAccent }
+                                    .padding(horizontal = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                MiuixText("自定义", fontSize = 9.sp, color = MiuixTheme.colorScheme.onSurface)
+                                MiuixText("自定义", fontSize = 10.sp, maxLines = 1, color = MiuixTheme.colorScheme.onSurface)
                             }
                         }
                         if (showCustomAccent) {
