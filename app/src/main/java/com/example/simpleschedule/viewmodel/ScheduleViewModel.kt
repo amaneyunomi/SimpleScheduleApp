@@ -437,6 +437,18 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleTheme(isDark: Boolean) { updateSetting(SettingsKeys.IS_DARK_THEME, isDark) }
 
+    fun setFollowSystemTheme(followSystem: Boolean, currentIsDark: Boolean) {
+        viewModelScope.launch {
+            getApplication<Application>().dataStore.edit { prefs ->
+                if (followSystem) {
+                    prefs.remove(SettingsKeys.IS_DARK_THEME)
+                } else {
+                    prefs[SettingsKeys.IS_DARK_THEME] = currentIsDark
+                }
+            }
+        }
+    }
+
     fun changeWeek(week: Int) {
         updateWeekAndReverseCalculateStartDate(_currentScheduleId.value, week)
     }

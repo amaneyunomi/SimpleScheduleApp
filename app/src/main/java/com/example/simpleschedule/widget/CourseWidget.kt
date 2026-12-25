@@ -267,16 +267,12 @@ class CourseWidget2x2 : GlanceAppWidget() {
 class CourseWidget1x2 : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val data = loadWidgetData(context)
-        val emptyBitmap = if (data.todayCourses.isEmpty() && data.emptyImagePath.isNotBlank()) {
-            loadWidgetEmptyBitmap(context, data.emptyImagePath, maxWidthDp = 180, maxHeightDp = 80)
-        } else null
         provideContent {
             CourseWidgetContent1x2(
                 context = context,
                 todayCourses = data.todayCourses,
                 timeNodeMap = data.timeNodeMap,
                 isTranslucent = data.isTranslucent,
-                emptyBitmap = emptyBitmap,
                 isFullTransparent = data.isFullTransparent,
                 cardColorArgb = data.cardColorArgb
             )
@@ -287,16 +283,12 @@ class CourseWidget1x2 : GlanceAppWidget() {
 class CourseWidget1x4 : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val data = loadWidgetData(context)
-        val emptyBitmap = if (data.todayCourses.isEmpty() && data.emptyImagePath.isNotBlank()) {
-            loadWidgetEmptyBitmap(context, data.emptyImagePath, maxWidthDp = 320, maxHeightDp = 80)
-        } else null
         provideContent {
             CourseWidgetContent1x2(
                 context = context,
                 todayCourses = data.todayCourses,
                 timeNodeMap = data.timeNodeMap,
                 isTranslucent = data.isTranslucent,
-                emptyBitmap = emptyBitmap,
                 isFullTransparent = data.isFullTransparent,
                 cardColorArgb = data.cardColorArgb,
                 showFullTimeRange = true
@@ -558,7 +550,6 @@ fun CourseWidgetContent1x2(
     todayCourses: List<DisplayCourse>,
     timeNodeMap: Map<Int, TimeNode>,
     isTranslucent: Boolean,
-    emptyBitmap: Bitmap? = null,
     isFullTransparent: Boolean = false,
     cardColorArgb: Long = -1L,
     showFullTimeRange: Boolean = false
@@ -568,120 +559,70 @@ fun CourseWidgetContent1x2(
     }
 
     val nextCourse = todayCourses.firstOrNull()
-    val hasCustomColor = cardColorArgb != -1L
-
-    if (nextCourse != null) {
-        val course = nextCourse.course
-        val startNode = timeNodeMap[nextCourse.displayStartNode]
-        val endNode = timeNodeMap[nextCourse.displayEndNode]
-        val startTime = startNode?.startTime ?: ""
-        val endTime = endNode?.endTime ?: ""
-        val timeText = if (showFullTimeRange && startTime.isNotEmpty() && endTime.isNotEmpty()) {
-            "$startTime - $endTime"
-        } else {
-            startTime
-        }
-        val cleanLocation = course.location.replace("楼", "")
-        val infoText = when {
-            timeText.isNotEmpty() && cleanLocation.isNotEmpty() -> "$timeText @$cleanLocation"
-            timeText.isNotEmpty() -> timeText
-            cleanLocation.isNotEmpty() -> "@$cleanLocation"
-            else -> ""
-        }
-
-        val palette = getPalette(course.colorTheme, isDark = true)
-        val baseBg = if (hasCustomColor) Color(cardColorArgb.toInt()) else palette.bg
-        val cardAlpha = if (hasCustomColor || isFullTransparent || isTranslucent) 0.7f else 1.0f
-        val cardTextColor = if (hasCustomColor) resolveReadableTextColor(baseBg) else palette.text
-        val displayName = course.name + if (!course.credits.isNullOrBlank()) "（${course.credits}）" else ""
-
-        GlanceColumn(
-            modifier = GlanceModifier
-                .glanceFillMaxSize()
-                .appWidgetBackground()
-                .cornerRadius(14.dp)
-                .glanceBackground(ColorProvider(baseBg.copy(alpha = cardAlpha)))
-                .glancePadding(horizontal = 12.dp, vertical = 8.dp)
-                .glanceClickable(actionStartActivity(intent)),
-            verticalAlignment = GlanceAlignment.CenterVertically
-        ) {
-            GlanceText(
-                text = displayName,
-                maxLines = 1,
-                style = TextStyle(
-                    color = ColorProvider(cardTextColor),
-                    fontSize = 14.sp,
-                    fontWeight = GlanceFontWeight.Bold
-                )
-            )
-            if (infoText.isNotEmpty()) {
-                GlanceSpacer(modifier = GlanceModifier.glanceHeight(2.dp))
-                GlanceText(
-                    text = infoText,
-                    maxLines = 1,
-                    style = TextStyle(
-                        color = ColorProvider(cardTextColor.copy(alpha = 0.85f)),
-                        fontSize = 11.sp
-                    )
-                )
-            }
-        }
-    } else if (emptyBitmap != null) {
+    if (nextCourse == null) {
+        // 今天没有课程时（仅 1x2 与 1x4），不显示课程卡片
         GlanceBox(
             modifier = GlanceModifier
                 .glanceFillMaxSize()
                 .appWidgetBackground()
-                .cornerRadius(14.dp)
-                .glanceClickable(actionStartActivity(intent)),
-            contentAlignment = GlanceAlignment.BottomCenter
-        ) {
-            GlanceImage(
-                provider = ImageProvider(emptyBitmap),
-                contentDescription = "今日无课",
-                contentScale = ContentScale.Crop,
-                modifier = GlanceModifier.glanceFillMaxSize().cornerRadius(14.dp)
-            )
-            GlanceText(
-                text = "今日无课",
-                style = TextStyle(
-                    color = ColorProvider(Color.White),
-                    fontSize = 10.sp,
-                    fontWeight = GlanceFontWeight.Bold,
-                    textAlign = GlanceTextAlign.Center
-                ),
-                modifier = GlanceModifier
-                    .glanceFillMaxWidth()
-                    .glanceBackground(ColorProvider(Color(0x66000000)))
-                    .glancePadding(vertical = 2.dp)
-            )
-        }
+                .glanceBackground(ColorProvider(Color.Transparent))
+                .glanceClickable(actionStartActivity(intent))
+        ) {}
+        return
+    }
+
+    val hasCustomColor = cardColorArgb != -1L
+    val course = nextCourse.course
+    val startNode = timeNodeMap[nextCourse.displayStartNode]
+    val endNode = timeNodeMap[nextCourse.displayEndNode]
+    val startTime = startNode?.startTime ?: ""
+    val endTime = endNode?.endTime ?: ""
+    val timeText = if (showFullTimeRange && startTime.isNotEmpty() && endTime.isNotEmpty()) {
+        "$startTime - $endTime"
     } else {
-        val emptyBg = when {
-            hasCustomColor -> Color(cardColorArgb.toInt()).copy(alpha = 0.7f)
-            isFullTransparent -> Color.Transparent
-            isTranslucent -> Color(0x9918181B)
-            else -> Color(0xFF18181B)
-        }
-        val emptyText = if (hasCustomColor) resolveReadableTextColor(Color(cardColorArgb.toInt())) else Color.White
-        GlanceColumn(
-            modifier = GlanceModifier
-                .glanceFillMaxSize()
-                .appWidgetBackground()
-                .cornerRadius(14.dp)
-                .glanceBackground(ColorProvider(emptyBg))
-                .glancePadding(horizontal = 12.dp, vertical = 8.dp)
-                .glanceClickable(actionStartActivity(intent)),
-            verticalAlignment = GlanceAlignment.CenterVertically,
-            horizontalAlignment = GlanceAlignment.CenterHorizontally
-        ) {
+        startTime
+    }
+    val cleanLocation = course.location.replace("楼", "")
+    val infoText = when {
+        timeText.isNotEmpty() && cleanLocation.isNotEmpty() -> "$timeText @$cleanLocation"
+        timeText.isNotEmpty() -> timeText
+        cleanLocation.isNotEmpty() -> "@$cleanLocation"
+        else -> ""
+    }
+
+    val palette = getPalette(course.colorTheme, isDark = true)
+    val baseBg = if (hasCustomColor) Color(cardColorArgb.toInt()) else palette.bg
+    val cardAlpha = if (hasCustomColor || isFullTransparent || isTranslucent) 0.7f else 1.0f
+    val cardTextColor = if (hasCustomColor) resolveReadableTextColor(baseBg) else palette.text
+    val displayName = course.name + if (!course.credits.isNullOrBlank()) "（${course.credits}）" else ""
+
+    GlanceColumn(
+        modifier = GlanceModifier
+            .glanceFillMaxSize()
+            .appWidgetBackground()
+            .cornerRadius(14.dp)
+            .glanceBackground(ColorProvider(baseBg.copy(alpha = cardAlpha)))
+            .glancePadding(horizontal = 12.dp, vertical = 8.dp)
+            .glanceClickable(actionStartActivity(intent)),
+        verticalAlignment = GlanceAlignment.CenterVertically
+    ) {
+        GlanceText(
+            text = displayName,
+            maxLines = 1,
+            style = TextStyle(
+                color = ColorProvider(cardTextColor),
+                fontSize = 14.sp,
+                fontWeight = GlanceFontWeight.Bold
+            )
+        )
+        if (infoText.isNotEmpty()) {
+            GlanceSpacer(modifier = GlanceModifier.glanceHeight(2.dp))
             GlanceText(
-                text = "今日无课",
+                text = infoText,
                 maxLines = 1,
                 style = TextStyle(
-                    color = ColorProvider(emptyText.copy(alpha = 0.8f)),
-                    fontSize = 13.sp,
-                    fontWeight = GlanceFontWeight.Bold,
-                    textAlign = GlanceTextAlign.Center
+                    color = ColorProvider(cardTextColor.copy(alpha = 0.85f)),
+                    fontSize = 11.sp
                 )
             )
         }

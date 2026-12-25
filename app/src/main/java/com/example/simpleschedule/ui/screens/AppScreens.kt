@@ -45,7 +45,6 @@ import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 import top.yukonga.miuix.kmp.basic.Slider as MiuixSlider
 import top.yukonga.miuix.kmp.basic.FloatingActionButton as MiuixFloatingActionButton
-import top.yukonga.miuix.kmp.basic.TabRowWithContour as MiuixTabRowWithContour
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator as MiuixCircularProgressIndicator
 import top.yukonga.miuix.kmp.preference.SwitchPreference as MiuixSwitchPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference as MiuixArrowPreference
@@ -704,13 +703,15 @@ fun TimetableScreen(
                 },
                 actions = {
                     Box {
-                        MiuixIconButton(onClick = { showAddMenu = true }) {
-                            MiuixIcon(Icons.Rounded.Add, contentDescription = "Add")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            MiuixIconButton(onClick = { showAddMenu = true }) {
+                                MiuixIcon(Icons.Rounded.Add, contentDescription = "Add")
+                            }
+                            MiuixIconButton(onClick = { showMoreSheet = true }) {
+                                MiuixIcon(Icons.Rounded.MoreVert, contentDescription = "More")
+                            }
                         }
                         AddDropdownMenu()
-                    }
-                    MiuixIconButton(onClick = { showMoreSheet = true }) {
-                        MiuixIcon(Icons.Rounded.MoreVert, contentDescription = "More")
                     }
                 }
             )
@@ -1566,276 +1567,448 @@ fun ReminderSettingsContent(viewModel: ScheduleViewModel, isDark: Boolean) {
 
     val useMiuix = LocalUseMiuix.current
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        SettingsGroupContainer(surfaceColor = surfaceColor, borderColor = borderColor) {
-                        SettingCheckboxItemWithSubtext(
-                            title = "启用上课提醒",
-                            subtext = "在系统后台自动计算下一节课的时间，并在上课前通过闹钟准时触发提醒。需确保已授予后台允许及精确闹钟权限",
-                            checked = reminderEnabled,
-                            onCheckedChange = { checked ->
-                                if (checked) {
-                                    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-                                        try {
-                                            val intent = Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                                data = android.net.Uri.parse("package:${context.packageName}")
-                                            }
-                                            context.startActivity(intent)
-                                            Toast.makeText(context, "请先授予精确闹钟权限喵！", Toast.LENGTH_SHORT).show()
-                                        } catch (e: Exception) {
-                                            val intent = Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                                            context.startActivity(intent)
-                                        }
-                                        return@SettingCheckboxItemWithSubtext
+    val onToggleNotify: (Boolean) -> Unit = { checked ->
+        var allowUpdate = true
+        if (checked) {
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            val isGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            } else {
+                notificationManager.areNotificationsEnabled()
+            }
+
+            if (!isGranted) {
+                try {
+                    val intent = Intent().apply {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            action = android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                            putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        } else {
+                            action = "android.settings.APP_NOTIFICATION_SETTINGS"
+                            putExtra("app_package", context.packageName)
+                            putExtra("app_uid", context.applicationInfo.uid)
+                        }
+                    }
+                    context.startActivity(intent)
+                    Toast.makeText(context, "请先授予通知权限喵！", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    val intent = Intent(android.provider.Settings.ACTION_SETTINGS)
+                    context.startActivity(intent)
+                }
+                allowUpdate = false
+            }
+        }
+        if (allowUpdate) {
+            viewModel.updateSetting(SettingsKeys.REMINDER_NOTIFY_ENABLED, checked)
+        }
+    }
+
+    val onSendTestReminder: () -> Unit = {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+            context.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
+            Toast.makeText(context, "请先允许精确闹钟权限喵", Toast.LENGTH_SHORT).show()
+        } else {
+            val triggerTime = System.currentTimeMillis() + 5000
+            val classStartTime = triggerTime + 20000
+            val classEndTime = classStartTime + 35000
+            ReminderEngine.scheduleAlarmByParams(
+                context,
+                "【测试】课A",
+                "地球",
+                "测试",
+                triggerTime,
+                classStartTime,
+                classEndTime,
+                reminderNotifyEnabled,
+                reminderVoiceEnabled,
+                "slate"
+            )
+            Toast.makeText(context, "已设置测试提醒：5秒后触发，25秒后上课，60秒后下课。请锁定屏幕或退回桌面测试喵！", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val onToggleReminderEnabled: (Boolean) -> Unit = { checked ->
+        var allowUpdate = true
+        if (checked) {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                try {
+                    val intent = Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                        data = android.net.Uri.parse("package:${context.packageName}")
+                    }
+                    context.startActivity(intent)
+                    Toast.makeText(context, "请先授予精确闹钟权限喵！", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    val intent = Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                    context.startActivity(intent)
+                }
+                allowUpdate = false
+            }
+        }
+        if (allowUpdate) {
+            viewModel.updateSetting(SettingsKeys.REMINDER_ENABLED, checked)
+        }
+    }
+
+    val renderNotificationModeSection: @Composable () -> Unit = {
+        // 通知方式选择：标准通知 / 实时活动通知 / 小米超级岛通知
+        var showModeMenu by remember { mutableStateOf(false) }
+        Box(modifier = Modifier.fillMaxWidth()) {
+            SettingValueItem(
+                title = "通知方式",
+                value = HyperOsIslandSupport.modeLabel(notificationMode),
+                textColor = textColor,
+                borderColor = borderColor,
+                onClick = { showModeMenu = true }
+            )
+            Box(modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)) {
+                StyleDropdownMenu(
+                    expanded = showModeMenu,
+                    onDismissRequest = { showModeMenu = false },
+                    menuModifier = Modifier.materialMenuBackground(isDark, borderColor),
+                    materialTextColor = textColor,
+                    entries = HyperOsIslandSupport.NotificationMode.entries.map { mode ->
+                        PopupMenuEntry(
+                            text = HyperOsIslandSupport.modeLabel(mode),
+                            selected = mode == notificationMode,
+                            onClick = {
+                                viewModel.updateSetting(SettingsKeys.NOTIFICATION_MODE, mode.name)
+                                showModeMenu = false
+                            }
+                        )
+                    },
+                )
+            }
+        }
+
+        if (useMiuix) {
+            MiuixText(
+                text = HyperOsIslandSupport.modeDescription(notificationMode),
+                fontSize = 12.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 2.dp,
+                    bottom = if (notificationMode == HyperOsIslandSupport.NotificationMode.XIAOMI_ISLAND) 6.dp else 14.dp
+                )
+            )
+        } else {
+            Text(
+                HyperOsIslandSupport.modeDescription(notificationMode),
+                fontSize = 10.sp,
+                color = textColor.copy(alpha = 0.6f),
+                lineHeight = 14.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+        }
+
+        // 选中「小米超级岛通知」时提示需要自行绕过白名单
+        if (notificationMode == HyperOsIslandSupport.NotificationMode.XIAOMI_ISLAND) {
+            if (useMiuix) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .fillMaxWidth()
+                        .clip(miuixShape(12.dp))
+                        .background(if (isDark) Color(0xFF291E1A) else Color(0xFFFFF7ED))
+                        .padding(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        MiuixIcon(
+                            Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = if (isDark) Color(0xFFFDBA74) else Color(0xFFEA580C),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        MiuixText(
+                            text = HyperOsIslandSupport.XIAOMI_WHITELIST_WARNING,
+                            fontSize = 12.sp,
+                            color = if (isDark) Color(0xFFFDBA74) else Color(0xFF9A3412),
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .fillMaxWidth()
+                        .background(if (isDark) Color(0xFF291E1A) else Color(0xFFFFF7ED), RoundedCornerShape(8.dp))
+                        .border(0.5.dp, if (isDark) Color(0xFF78350F) else Color(0xFFFED7AA), RoundedCornerShape(8.dp))
+                        .padding(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(
+                            Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = if (isDark) Color(0xFFFDBA74) else Color(0xFFEA580C),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            HyperOsIslandSupport.XIAOMI_WHITELIST_WARNING,
+                            fontSize = 10.sp,
+                            color = if (isDark) Color(0xFFFDBA74) else Color(0xFF9A3412),
+                            lineHeight = 14.sp
+                        )
+                    }
+                }
+            }
+
+            // 超级岛大岛左侧三个文本槽位的内容类型自定义
+            var openSlotMenu by remember { mutableStateOf<String?>(null) }
+            listOf<Triple<String, HyperOsIslandSupport.IslandField, (HyperOsIslandSupport.IslandField) -> HyperOsIslandSupport.IslandContentConfig>>(
+                Triple("标题上方小字", islandContentConfig.frontTitle) { field ->
+                    islandContentConfig.copy(frontTitle = field)
+                },
+                Triple("主标题", islandContentConfig.title) { field ->
+                    islandContentConfig.copy(title = field)
+                },
+                Triple("副标题", islandContentConfig.content) { field ->
+                    islandContentConfig.copy(content = field)
+                }
+            ).forEach { (slotTitle, currentField, buildConfig) ->
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    SettingValueItem(
+                        title = slotTitle,
+                        value = HyperOsIslandSupport.islandFieldLabel(currentField),
+                        textColor = textColor,
+                        borderColor = borderColor,
+                        onClick = { openSlotMenu = slotTitle }
+                    )
+                    Box(modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)) {
+                        StyleDropdownMenu(
+                            expanded = openSlotMenu == slotTitle,
+                            onDismissRequest = { openSlotMenu = null },
+                            menuModifier = Modifier.materialMenuBackground(isDark, borderColor),
+                            materialTextColor = textColor,
+                            entries = HyperOsIslandSupport.IslandField.entries.map { field ->
+                                PopupMenuEntry(
+                                    text = HyperOsIslandSupport.islandFieldLabel(field),
+                                    selected = field == currentField,
+                                    onClick = {
+                                        viewModel.updateSetting(
+                                            SettingsKeys.ISLAND_CONTENT_CONFIG,
+                                            HyperOsIslandSupport.encodeIslandContentConfig(buildConfig(field))
+                                        )
+                                        openSlotMenu = null
                                     }
-                                }
-                                viewModel.updateSetting(SettingsKeys.REMINDER_ENABLED, checked)
+                                )
                             },
+                        )
+                    }
+                }
+            }
+
+            if (useMiuix) {
+                MiuixText(
+                    text = "说明：以上三个文本槽位均位于超级岛大岛左侧区域。右侧区域按小米官方文档仅支持图标（picInfo），暂时无法显示文字；小岛同样仅支持图标。",
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)
+                )
+            } else {
+                Text(
+                    "说明：以上三个文本槽位均位于超级岛大岛左侧区域。右侧区域按小米官方文档仅支持图标（picInfo），暂时无法显示文字；小岛同样仅支持图标。",
+                    fontSize = 10.sp,
+                    color = textColor.copy(alpha = 0.6f),
+                    lineHeight = 14.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (useMiuix) {
+            // Miuix 官方 Card 规范：同级独立卡片（16dp 连续圆角、无硬边框、无嵌套灰框），通过间距分层
+            MiuixCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+                SettingCheckboxItemWithSubtext(
+                    title = "启用上课提醒",
+                    subtext = "在系统后台自动计算下一节课的时间，并在上课前通过闹钟准时触发提醒。需确保已授予后台允许及精确闹钟权限",
+                    checked = reminderEnabled,
+                    onCheckedChange = onToggleReminderEnabled,
+                    textColor = textColor,
+                    borderColor = borderColor,
+                    isDark = isDark,
+                    showBottomBorder = false
+                )
+            }
+
+            AnimatedVisibility(
+                visible = reminderEnabled,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    MiuixCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(16.dp)
+                    ) {
+                        MiuixText(
+                            text = "提前提醒时间: $reminderAdvanceMins 分钟",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        MiuixSlider(
+                            value = reminderAdvanceMins.toFloat(),
+                            onValueChange = { viewModel.updateSetting(SettingsKeys.REMINDER_ADVANCE_MINS, it.roundToInt()) },
+                            valueRange = 1f..30f,
+                            steps = 28
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        MiuixText(
+                            text = "提示：如果遇到上一门课上完了而接下来还有课，且课间休息短于您设置的提前时间，系统将在上节课刚下课时立刻为您播报",
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            lineHeight = 16.sp
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    MiuixCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(0.dp)
+                    ) {
+                        SettingCheckboxItem(
+                            title = "显示通知栏提醒",
+                            checked = reminderNotifyEnabled,
+                            onCheckedChange = onToggleNotify,
                             textColor = textColor,
                             borderColor = borderColor,
                             isDark = isDark,
-                            showBottomBorder = reminderEnabled
+                            showBottomBorder = false
                         )
-
                         AnimatedVisibility(
-                            visible = reminderEnabled,
+                            visible = reminderNotifyEnabled,
                             enter = expandVertically() + fadeIn(),
                             exit = shrinkVertically() + fadeOut()
                         ) {
                             Column {
-                                Column(modifier = Modifier.padding(16.dp).background(if(isDark) Color(0xFF27272A) else Color(0xFFE4E4E7), RoundedCornerShape(8.dp)).padding(16.dp)) {
-                                    Text("提前提醒时间: $reminderAdvanceMins 分钟", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor)
-                                    Slider(
-                                        value = reminderAdvanceMins.toFloat(),
-                                        onValueChange = { viewModel.updateSetting(SettingsKeys.REMINDER_ADVANCE_MINS, it.roundToInt()) },
-                                        valueRange = 1f..30f,
-                                        steps = 28,
-                                        colors = SliderDefaults.colors(thumbColor = textColor, activeTrackColor = textColor, inactiveTrackColor = textColor.copy(alpha = 0.2f))
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        "提示：如果遇到上一门课上完了而接下来还有课，且课间休息短于您设置的提前时间，系统将在上节课刚下课时立刻为您播报",
-                                        fontSize = 10.sp,
-                                        color = textColor.copy(alpha = 0.6f),
-                                        lineHeight = 14.sp
-                                    )
-                                }
-
-                                SettingCheckboxItem(
-                                    title = "显示通知栏提醒",
-                                    checked = reminderNotifyEnabled,
-                                    onCheckedChange = { checked ->
-                                        if (checked) {
-                                            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-                                            val isGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                                            } else {
-                                                notificationManager.areNotificationsEnabled()
-                                            }
-                                            
-                                            if (!isGranted) {
-                                                try {
-                                                    val intent = Intent().apply {
-                                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                                            action = android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                                                            putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                                        } else {
-                                                            action = "android.settings.APP_NOTIFICATION_SETTINGS"
-                                                            putExtra("app_package", context.packageName)
-                                                            putExtra("app_uid", context.applicationInfo.uid)
-                                                        }
-                                                    }
-                                                    context.startActivity(intent)
-                                                    Toast.makeText(context, "请先授予通知权限喵！", Toast.LENGTH_SHORT).show()
-                                                } catch (e: Exception) {
-                                                    val intent = Intent(android.provider.Settings.ACTION_SETTINGS)
-                                                    context.startActivity(intent)
-                                                }
-                                                return@SettingCheckboxItem
-                                            }
-                                        }
-                                        viewModel.updateSetting(SettingsKeys.REMINDER_NOTIFY_ENABLED, checked)
-                                    },
-                                    textColor = textColor,
-                                    borderColor = borderColor,
-                                    isDark = isDark,
-                                    showBottomBorder = true
-                                )
-
-                                AnimatedVisibility(
-                                    visible = reminderNotifyEnabled,
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut()
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-                                            .background(if (isDark) Color(0xFF27272A) else Color(0xFFE4E4E7), RoundedCornerShape(8.dp))
-                                    ) {
-                                        Column {
-                                            // 通知方式选择：标准通知 / 实时活动通知 / 小米超级岛通知
-                                            var showModeMenu by remember { mutableStateOf(false) }
-                                            Box(modifier = Modifier.fillMaxWidth()) {
-                                                SettingValueItem(
-                                                    title = "通知方式",
-                                                    value = HyperOsIslandSupport.modeLabel(notificationMode),
-                                                    textColor = textColor,
-                                                    borderColor = borderColor,
-                                                    onClick = { showModeMenu = true }
-                                                )
-                                                Box(modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)) {
-                                                    StyleDropdownMenu(
-                                                        expanded = showModeMenu,
-                                                        onDismissRequest = { showModeMenu = false },
-                                                        menuModifier = Modifier.materialMenuBackground(isDark, borderColor),
-                                                        materialTextColor = textColor,
-                                                        entries = HyperOsIslandSupport.NotificationMode.entries.map { mode ->
-                                                            PopupMenuEntry(
-                                                                text = HyperOsIslandSupport.modeLabel(mode),
-                                                                selected = mode == notificationMode,
-                                                                onClick = {
-                                                                    viewModel.updateSetting(SettingsKeys.NOTIFICATION_MODE, mode.name)
-                                                                    showModeMenu = false
-                                                                }
-                                                            )
-                                                        },
-                                                    )
-                                                }
-                                            }
-
-                                            Text(
-                                                HyperOsIslandSupport.modeDescription(notificationMode),
-                                                fontSize = 10.sp,
-                                                color = textColor.copy(alpha = 0.6f),
-                                                lineHeight = 14.sp,
-                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                                            )
-
-                                            // 选中「小米超级岛通知」时提示需要自行绕过白名单
-                                            if (notificationMode == HyperOsIslandSupport.NotificationMode.XIAOMI_ISLAND) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                                                        .fillMaxWidth()
-                                                        .background(if (isDark) Color(0xFF291E1A) else Color(0xFFFFF7ED), RoundedCornerShape(8.dp))
-                                                        .border(0.5.dp, if (isDark) Color(0xFF78350F) else Color(0xFFFED7AA), RoundedCornerShape(8.dp))
-                                                        .padding(12.dp)
-                                                ) {
-                                                    Row(verticalAlignment = Alignment.Top) {
-                                                        Icon(
-                                                            Icons.Rounded.Warning,
-                                                            contentDescription = null,
-                                                            tint = if (isDark) Color(0xFFFDBA74) else Color(0xFFEA580C),
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                        Spacer(modifier = Modifier.width(6.dp))
-                                                        Text(
-                                                            HyperOsIslandSupport.XIAOMI_WHITELIST_WARNING,
-                                                            fontSize = 10.sp,
-                                                            color = if (isDark) Color(0xFFFDBA74) else Color(0xFF9A3412),
-                                                            lineHeight = 14.sp
-                                                        )
-                                                    }
-                                                }
-
-                                                // 超级岛大岛左侧三个文本槽位的内容类型自定义
-                                                var openSlotMenu by remember { mutableStateOf<String?>(null) }
-                                                listOf<Triple<String, HyperOsIslandSupport.IslandField, (HyperOsIslandSupport.IslandField) -> HyperOsIslandSupport.IslandContentConfig>>(
-                                                    Triple("标题上方小字", islandContentConfig.frontTitle) { field ->
-                                                        islandContentConfig.copy(frontTitle = field)
-                                                    },
-                                                    Triple("主标题", islandContentConfig.title) { field ->
-                                                        islandContentConfig.copy(title = field)
-                                                    },
-                                                    Triple("副标题", islandContentConfig.content) { field ->
-                                                        islandContentConfig.copy(content = field)
-                                                    }
-                                                ).forEach { (slotTitle, currentField, buildConfig) ->
-                                                    Box(modifier = Modifier.fillMaxWidth()) {
-                                                        SettingValueItem(
-                                                            title = slotTitle,
-                                                            value = HyperOsIslandSupport.islandFieldLabel(currentField),
-                                                            textColor = textColor,
-                                                            borderColor = borderColor,
-                                                            onClick = { openSlotMenu = slotTitle }
-                                                        )
-                                                        Box(modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)) {
-                                                            StyleDropdownMenu(
-                                                                expanded = openSlotMenu == slotTitle,
-                                                                onDismissRequest = { openSlotMenu = null },
-                                                                menuModifier = Modifier.materialMenuBackground(isDark, borderColor),
-                                                                materialTextColor = textColor,
-                                                                entries = HyperOsIslandSupport.IslandField.entries.map { field ->
-                                                                    PopupMenuEntry(
-                                                                        text = HyperOsIslandSupport.islandFieldLabel(field),
-                                                                        selected = field == currentField,
-                                                                        onClick = {
-                                                                            viewModel.updateSetting(
-                                                                                SettingsKeys.ISLAND_CONTENT_CONFIG,
-                                                                                HyperOsIslandSupport.encodeIslandContentConfig(buildConfig(field))
-                                                                            )
-                                                                            openSlotMenu = null
-                                                                        }
-                                                                    )
-                                                                },
-                                                            )
-                                                        }
-                                                    }
-                                                }
-
-                                                Text(
-                                                    "说明：以上三个文本槽位均位于超级岛大岛左侧区域。右侧区域按小米官方文档仅支持图标（picInfo），暂时无法显示文字；小岛同样仅支持图标。",
-                                                    fontSize = 10.sp,
-                                                    color = textColor.copy(alpha = 0.6f),
-                                                    lineHeight = 14.sp,
-                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                SettingCheckboxItem(
-                                    title = "开启语音播报",
-                                    checked = reminderVoiceEnabled,
-                                    onCheckedChange = { viewModel.updateSetting(SettingsKeys.REMINDER_VOICE_ENABLED, it) },
-                                    textColor = textColor,
-                                    borderColor = borderColor,
-                                    isDark = isDark,
-                                    showBottomBorder = true
-                                )
-
-                                SettingValueItem(title = "发送一条测试提醒", value = "10秒后触发", showBottomBorder = false, textColor = textColor, borderColor = borderColor, onClick = {
-                                    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
-                                    
-                                    // 1. 检测精确闹钟权限
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-                                        context.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
-                                        Toast.makeText(context, "请先允许精确闹钟权限喵", Toast.LENGTH_SHORT).show()
-                                        return@SettingValueItem
-                                    }
-
-                                    // 3. 设置测试提醒 (5秒后触发 即将上课，25秒后切换为 正在上课，60秒后下课自动清理)
-                                    val triggerTime = System.currentTimeMillis() + 5000
-                                    val classStartTime = triggerTime + 20000
-                                    val classEndTime = classStartTime + 35000
-                                    ReminderEngine.scheduleAlarmByParams(
-                                        context,
-                                        "【测试】课A",
-                                        "地球",
-                                        "测试",
-                                        triggerTime,
-                                        classStartTime,
-                                        classEndTime,
-                                        reminderNotifyEnabled,
-                                        reminderVoiceEnabled,
-                                        "slate"
-                                    )
-                                    Toast.makeText(context, "已设置测试提醒：5秒后触发，25秒后上课，60秒后下课。请锁定屏幕或退回桌面测试喵！", Toast.LENGTH_LONG).show()
-                                })
+                                MiuixHorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                renderNotificationModeSection()
                             }
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    MiuixCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(0.dp)
+                    ) {
+                        SettingCheckboxItem(
+                            title = "开启语音播报",
+                            checked = reminderVoiceEnabled,
+                            onCheckedChange = { viewModel.updateSetting(SettingsKeys.REMINDER_VOICE_ENABLED, it) },
+                            textColor = textColor,
+                            borderColor = borderColor,
+                            isDark = isDark,
+                            showBottomBorder = false
+                        )
+                        SettingValueItem(
+                            title = "发送一条测试提醒",
+                            value = "10秒后触发",
+                            showBottomBorder = false,
+                            textColor = textColor,
+                            borderColor = borderColor,
+                            onClick = onSendTestReminder
+                        )
+                    }
                 }
+            }
+        } else {
+            SettingsGroupContainer(surfaceColor = surfaceColor, borderColor = borderColor) {
+                SettingCheckboxItemWithSubtext(
+                    title = "启用上课提醒",
+                    subtext = "在系统后台自动计算下一节课的时间，并在上课前通过闹钟准时触发提醒。需确保已授予后台允许及精确闹钟权限",
+                    checked = reminderEnabled,
+                    onCheckedChange = onToggleReminderEnabled,
+                    textColor = textColor,
+                    borderColor = borderColor,
+                    isDark = isDark,
+                    showBottomBorder = reminderEnabled
+                )
+
+                AnimatedVisibility(
+                    visible = reminderEnabled,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column {
+                        Column(modifier = Modifier.padding(16.dp).background(if(isDark) Color(0xFF27272A) else Color(0xFFE4E4E7), RoundedCornerShape(8.dp)).padding(16.dp)) {
+                            Text("提前提醒时间: $reminderAdvanceMins 分钟", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor)
+                            Slider(
+                                value = reminderAdvanceMins.toFloat(),
+                                onValueChange = { viewModel.updateSetting(SettingsKeys.REMINDER_ADVANCE_MINS, it.roundToInt()) },
+                                valueRange = 1f..30f,
+                                steps = 28,
+                                colors = SliderDefaults.colors(thumbColor = textColor, activeTrackColor = textColor, inactiveTrackColor = textColor.copy(alpha = 0.2f))
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                "提示：如果遇到上一门课上完了而接下来还有课，且课间休息短于您设置的提前时间，系统将在上节课刚下课时立刻为您播报",
+                                fontSize = 10.sp,
+                                color = textColor.copy(alpha = 0.6f),
+                                lineHeight = 14.sp
+                            )
+                        }
+
+                        SettingCheckboxItem(
+                            title = "显示通知栏提醒",
+                            checked = reminderNotifyEnabled,
+                            onCheckedChange = onToggleNotify,
+                            textColor = textColor,
+                            borderColor = borderColor,
+                            isDark = isDark,
+                            showBottomBorder = true
+                        )
+
+                        AnimatedVisibility(
+                            visible = reminderNotifyEnabled,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                                    .background(if (isDark) Color(0xFF27272A) else Color(0xFFE4E4E7), RoundedCornerShape(8.dp))
+                            ) {
+                                Column {
+                                    renderNotificationModeSection()
+                                }
+                            }
+                        }
+
+                        SettingCheckboxItem(
+                            title = "开启语音播报",
+                            checked = reminderVoiceEnabled,
+                            onCheckedChange = { viewModel.updateSetting(SettingsKeys.REMINDER_VOICE_ENABLED, it) },
+                            textColor = textColor,
+                            borderColor = borderColor,
+                            isDark = isDark,
+                            showBottomBorder = true
+                        )
+
+                        SettingValueItem(
+                            title = "发送一条测试提醒",
+                            value = "10秒后触发",
+                            showBottomBorder = false,
+                            textColor = textColor,
+                            borderColor = borderColor,
+                            onClick = onSendTestReminder
+                        )
+                    }
+                }
+            }
+        }
 
                 // 2. 权限自检与后台兼容卡片
                 Spacer(modifier = Modifier.height(24.dp))
@@ -1949,39 +2122,74 @@ fun ReminderSettingsContent(viewModel: ScheduleViewModel, isDark: Boolean) {
                 }
                 
                 // 国产系统后台兼容提示
-                Spacer(modifier = Modifier.height(16.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(if (isDark) Color(0xFF291E1A) else Color(0xFFFFF7ED), RoundedCornerShape(12.dp))
-                        .border(0.5.dp, if (isDark) Color(0xFF78350F) else Color(0xFFFED7AA), RoundedCornerShape(12.dp))
-                        .padding(16.dp)
-                ) {
-                    Column {
+                Spacer(modifier = Modifier.height(if (useMiuix) 12.dp else 16.dp))
+                val oemTipsTitle = "后台兼容与实时通知适配建议"
+                val oemTipsBody = "【重要提醒】\n" +
+                    "部分系统（如 ColorOS、OriginOS、HyperOS、HarmonyOS）在执行「一键清理/优化内存」时会强制注销本应用的所有后台提醒闹钟。若想保证提醒 100% 准时，请务必在「最近任务/多任务卡片」页面对本应用卡片下拉加锁，并确保开启「自启动」与电池「无限制」权限喵！\n" +
+                    "课前提醒使用「小米超级岛通知」时请你自己想办法绕过焦点通知白名单，并授予本应用焦点通知权限喵。"
+                if (useMiuix) {
+                    MiuixCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(16.dp),
+                        colors = MiuixCardDefaults.defaultColors(
+                            color = if (isDark) Color(0xFF291E1A) else Color(0xFFFFF7ED)
+                        )
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
+                            MiuixIcon(
                                 Icons.Rounded.Info,
                                 contentDescription = "OEM Tips",
                                 tint = if (isDark) Color(0xFFFDBA74) else Color(0xFFEA580C),
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                "后台兼容与实时通知适配建议",
+                            MiuixText(
+                                text = oemTipsTitle,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isDark) Color(0xFFFDBA74) else Color(0xFFC2410C)
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            "【重要提醒】\n" +
-                            "部分系统（如 ColorOS、OriginOS、HyperOS、HarmonyOS）在执行「一键清理/优化内存」时会强制注销本应用的所有后台提醒闹钟。若想保证提醒 100% 准时，请务必在「最近任务/多任务卡片」页面对本应用卡片下拉加锁，并确保开启「自启动」与电池「无限制」权限喵！\n" +
-                            "课前提醒使用「小米超级岛通知」时请你自己想办法绕过焦点通知白名单，并授予本应用焦点通知权限喵。",
-                            fontSize = 11.sp,
-                            color = textColor.copy(alpha = 0.85f),
-                            lineHeight = 16.sp
+                        MiuixText(
+                            text = oemTipsBody,
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            lineHeight = 18.sp
                         )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (isDark) Color(0xFF291E1A) else Color(0xFFFFF7ED), RoundedCornerShape(12.dp))
+                            .border(0.5.dp, if (isDark) Color(0xFF78350F) else Color(0xFFFED7AA), RoundedCornerShape(12.dp))
+                            .padding(16.dp)
+                    ) {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.Info,
+                                    contentDescription = "OEM Tips",
+                                    tint = if (isDark) Color(0xFFFDBA74) else Color(0xFFEA580C),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    oemTipsTitle,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDark) Color(0xFFFDBA74) else Color(0xFFC2410C)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                oemTipsBody,
+                                fontSize = 11.sp,
+                                color = textColor.copy(alpha = 0.85f),
+                                lineHeight = 16.sp
+                            )
+                        }
                     }
                 }
     }
@@ -2005,10 +2213,21 @@ fun PermissionCheckRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             if (LocalUseMiuix.current) {
-                MiuixText(text = title)
-                MiuixText(text = description)
+                MiuixText(
+                    text = title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                MiuixText(
+                    text = description,
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    lineHeight = 17.sp
+                )
             } else {
                 Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor)
                 Spacer(modifier = Modifier.height(4.dp))
@@ -2017,47 +2236,55 @@ fun PermissionCheckRow(
         }
         
         if (LocalUseMiuix.current) {
-            // Miuix 路径：Miuix Button + Miuix Text
             MiuixButton(
                 onClick = { if (!granted) onGrantClick() },
-                modifier = Modifier.height(32.dp),
-                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                cornerRadius = 10.dp,
+                minHeight = 32.dp,
+                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                colors = if (granted) {
+                    MiuixButtonDefaults.buttonColors(
+                        color = if (isDark) Color(0xFF065F46) else Color(0xFFD1FAE5),
+                        contentColor = if (isDark) Color(0xFF34D399) else Color(0xFF065F46)
+                    )
+                } else {
+                    MiuixButtonDefaults.buttonColorsPrimary()
+                }
             ) {
-                MiuixText(text = if (granted) "已授予" else "去授予")
+                MiuixText(
+                    text = if (granted) "已授予" else "去授予",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         } else {
-        Button(
-            onClick = { if (!granted) onGrantClick() },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (granted) {
-                    if (isDark) Color(0xFF065F46) else Color(0xFFD1FAE5)
-                } else {
-                    if (isDark) Color(0xFF991B1B) else Color(0xFFFEE2E2)
-                },
-                contentColor = if (granted) {
-                    if (isDark) Color(0xFF34D399) else Color(0xFF065F46)
-                } else {
-                    if (isDark) Color(0xFFF87171) else Color(0xFF991B1B)
-                }
-            ),
-            shape = RoundedCornerShape(8.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            modifier = Modifier.height(32.dp)
-        ) {
-            Text(
-                text = if (granted) "已授予" else "去授予",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
+            Button(
+                onClick = { if (!granted) onGrantClick() },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (granted) {
+                        if (isDark) Color(0xFF065F46) else Color(0xFFD1FAE5)
+                    } else {
+                        if (isDark) Color(0xFF991B1B) else Color(0xFFFEE2E2)
+                    },
+                    contentColor = if (granted) {
+                        if (isDark) Color(0xFF34D399) else Color(0xFF065F46)
+                    } else {
+                        if (isDark) Color(0xFFF87171) else Color(0xFF991B1B)
+                    }
+                ),
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.height(32.dp)
+            ) {
+                Text(
+                    text = if (granted) "已授予" else "去授予",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
-    if (showBottomBorder) {
-        if (LocalUseMiuix.current) {
-            MiuixHorizontalDivider()
-        } else {
-            Divider(color = borderColor, thickness = 0.5.dp)
-        }
+    if (showBottomBorder && !LocalUseMiuix.current) {
+        Divider(color = borderColor, thickness = 0.5.dp)
     }
 }
 
@@ -2093,6 +2320,7 @@ private val WIDGET_SEARCH_ENTRIES = listOf(
 )
 
 private val APPEARANCE_SEARCH_ENTRIES = listOf(
+    SettingsSearchEntry("深色亮色自动切换", "深色 浅色 亮暗 自动 切换 跟随系统 夜间 白天"),
     SettingsSearchEntry("根据桌面壁纸更改主题色", "主题色 壁纸 Material You"),
     SettingsSearchEntry("预测式返回效果", "在支持的 Android 14+ 设备上侧滑返回将有缩放预览效果"),
     SettingsSearchEntry("悬浮底栏样式", "开启后底栏将变为圆角悬浮样式"),
@@ -2275,6 +2503,8 @@ fun GlobalSettingsScreen(
     val surfaceColor = if (isDark) Color(0xFF18181B) else Color(0xFFF4F4F5)
     val context = LocalContext.current
 
+    val isDarkSetting by viewModel.isDarkTheme.collectAsState()
+    val followSystemTheme = isDarkSetting == null
     val bottomBlank by viewModel.bottomBlank.collectAsState()
     val vibration by viewModel.vibration.collectAsState()
     val materialYou by viewModel.materialYou.collectAsState()
@@ -2639,10 +2869,10 @@ fun GlobalSettingsScreen(
                         SettingsSearchGate(title = "亮暗模式切换", keywords = "深色 浅色 亮暗 主题 模式 Light Dark 白天 夜间") {
                             val modeButtonShape = RoundedCornerShape(12.dp)
                             if (useMiuix) {
-                                MiuixSmallTitle(text = "亮暗模式切换(默认跟随系统)")
+                                MiuixSmallTitle(text = "亮暗模式切换")
                             } else {
                                 Text(
-                                    "亮暗模式切换(默认跟随系统)",
+                                    "亮暗模式切换",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = textColor.copy(alpha = 0.5f),
@@ -2706,6 +2936,17 @@ fun GlobalSettingsScreen(
                     Spacer(modifier = Modifier.height(24.dp))
                     SettingsGroupGate(entries = APPEARANCE_SEARCH_ENTRIES) {
                         SettingsGroupContainer(surfaceColor = surfaceColor, borderColor = borderColor) {
+                            SettingsSearchGate(title = "深色亮色自动切换", keywords = "深色 浅色 亮暗 自动 切换 跟随系统 夜间 白天") {
+                                SettingCheckboxItemWithSubtext(
+                                    title = "深色亮色自动切换",
+                                    subtext = "开启后将跟随系统深浅色模式自动切换",
+                                    checked = followSystemTheme,
+                                    onCheckedChange = { enabled ->
+                                        viewModel.setFollowSystemTheme(followSystem = enabled, currentIsDark = isDark)
+                                    },
+                                    textColor = textColor, borderColor = borderColor, isDark = isDark
+                                )
+                            }
                             SettingsSearchGate(title = "根据桌面壁纸更改主题色", keywords = "主题色 壁纸 Material You") {
                                 SettingCheckboxItem(title = "根据桌面壁纸更改主题色", checked = materialYou, onCheckedChange = { viewModel.updateSetting(SettingsKeys.MATERIAL_YOU, it) }, textColor = textColor, borderColor = borderColor, isDark = isDark)
                             }
@@ -4481,8 +4722,6 @@ fun WebViewImportScreen(
 
     var stage by remember { mutableStateOf(initialStage) }
     var selectedSchool by remember { mutableStateOf<School?>(null) }
-    var selectedSystem by remember { mutableStateOf<String?>(null) }
-    var activeTab by remember { mutableIntStateOf(0) } // 0: 按教务分类, 1: 按学校
     var searchQuery by remember { mutableStateOf("") }
 
     var url by remember { mutableStateOf("https://jwxt.cjlu.edu.cn/") }
@@ -4548,8 +4787,6 @@ fun WebViewImportScreen(
             onBack()
         } else if (stage != ImportStage.SELECT_MODE) {
             stage = ImportStage.SELECT_MODE
-        } else if (selectedSystem != null) {
-            selectedSystem = null
         } else {
             onBack()
         }
@@ -4557,17 +4794,10 @@ fun WebViewImportScreen(
 
     val backModifier = AppBackHandler(predictiveBackEnabled, navigateBack)
 
-    val filteredSchools = remember(schools, searchQuery, activeTab, selectedSystem) {
-        val filtered = schools.filter { school ->
-            val matchesSearch = school.name.contains(searchQuery, ignoreCase = true)
-            val matchesTab = if (activeTab == 0) {
-                if (selectedSystem != null) school.type == selectedSystem else false
-            } else {
-                true
-            }
-            matchesSearch && matchesTab
-        }
-        filtered.sortedWith(compareBy({ it.initial }, { it.name }))
+    val filteredSchools = remember(schools, searchQuery) {
+        schools.filter { school ->
+            school.name.contains(searchQuery, ignoreCase = true)
+        }.sortedWith(compareBy({ it.initial }, { it.name }))
     }
 
     val listItems = remember(filteredSchools) {
@@ -4605,316 +4835,23 @@ fun WebViewImportScreen(
     ) {
         when (stage) {
             ImportStage.SELECT_MODE -> {
-                val selectTitle = when (selectedSystem) {
-                    "zf" -> "正方教务学校"
-                    "qg" -> "青果教务学校"
-                    "qz" -> "强智教务学校"
-                    else -> "选择导入方式"
-                }
-                if (useMiuix) {
-                    MiuixTopAppBar(
-                        title = selectTitle,
-                        navigationIcon = {
-                            MiuixIconButton(
-                                onClick = {
-                                    if (selectedSystem != null) {
-                                        selectedSystem = null
-                                    } else {
-                                        onBack()
-                                    }
-                                }
-                            ) {
-                                MiuixIcon(Icons.Rounded.ArrowBack, contentDescription = "Back")
-                            }
-                        }
-                    )
-                } else {
+                Column(modifier = Modifier.fillMaxSize()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            Icons.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = textColor,
-                            modifier = Modifier
-                                .clickable {
-                                    if (selectedSystem != null) {
-                                        selectedSystem = null
-                                    } else {
-                                        onBack()
-                                    }
-                                }
-                                .padding(8.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = selectTitle,
-                            color = textColor,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                if (selectedSystem == null) {
-                    if (useMiuix) {
-                        MiuixSmallTitle(
-                            text = "常用学校",
-                            modifier = Modifier.padding(horizontal = 24.dp)
-                        )
-                    } else {
-                        Text(
-                            text = "常用学校",
-                            color = textColor.copy(alpha = 0.5f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 4.dp)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val commonSchoolsList = listOf(
-                            School("中国计量大学", "zf", "Z", "https://jwxt.cjlu.edu.cn/"),
-                            School("湖州师范大学", "zf", "H", "https://www.huznu.edu.cn/"),
-                            School("兰州交通大学", "qg", "L", "")
-                        )
-                        commonSchoolsList.forEach { s ->
-                            val onCommonClick = {
-                                selectedSchool = s
-                                if (s.type == "qg") {
-                                    stage = ImportStage.XLS_IMPORT
-                                } else {
-                                    url = s.url
-                                    loadUrl = s.url
-                                    stage = ImportStage.WEB_IMPORT
-                                }
-                            }
-                            if (useMiuix) {
-                                MiuixButton(
-                                    onClick = onCommonClick,
-                                    modifier = Modifier.weight(1f).height(40.dp),
-                                    cornerRadius = 12.dp,
-                                    insideMargin = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-                                ) {
-                                    MiuixText(
-                                        text = s.name.replace("大学", ""),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            } else {
-                                Button(
-                                    onClick = onCommonClick,
-                                    modifier = Modifier.weight(1f).height(38.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7),
-                                        contentColor = textColor
-                                    )
-                                ) {
-                                    Text(
-                                        text = s.name.replace("大学", ""),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (useMiuix) {
-                        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
-                            MiuixTabRowWithContour(
-                                tabs = listOf("按教务分类", "按学校"),
-                                selectedTabIndex = activeTab,
-                                onTabSelected = { activeTab = it },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 12.dp)
-                                .background(if (isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7), RoundedCornerShape(12.dp))
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            listOf("按教务分类", "按学校").forEachIndexed { index, title ->
-                                val selected = activeTab == index
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            if (selected) {
-                                                if (isDark) Color(0xFF2C2C2E) else Color.White
-                                            } else Color.Transparent
-                                        )
-                                        .clickable { activeTab = index }
-                                        .padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = title,
-                                        color = if (selected) textColor else textColor.copy(alpha = 0.6f),
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 14.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (activeTab == 0 && selectedSystem == null) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 24.dp)
-                            .padding(bottom = 24.dp)
-                            .navigationBarsPadding(),
-                        verticalArrangement = Arrangement.spacedBy(if (useMiuix) 12.dp else 16.dp)
-                    ) {
-                        Spacer(modifier = Modifier.height(if (useMiuix) 8.dp else 16.dp))
-                        SystemCard(
-                            title = "正方教务系统",
-                            description = "最常见的教务系统，支持在线登录并直接提取课表与考试安排。",
-                            icon = Icons.Rounded.Language,
-                            gradientColors = listOf(Color(0xFF3B82F6), Color(0xFF1D4ED8)),
-                            onClick = { selectedSystem = "zf" }
-                        )
-                        SystemCard(
-                            title = "青果教务系统",
-                            description = "青果系统暂不支持网页端一键提取，统一通过在电脑端导出为 .xls 格式文件后导入。",
-                            icon = Icons.Rounded.Description,
-                            gradientColors = listOf(Color(0xFFF59E0B), Color(0xFFD97706)),
-                            onClick = {
-                                selectedSchool = School("青果教务", "qg", "Q", "")
-                                stage = ImportStage.XLS_IMPORT
-                            }
-                        )
-                        SystemCard(
-                            title = "强智教务系统",
-                            description = "湖南强智科技（jsxsd）教务系统，支持在线登录并直接提取课表。",
-                            icon = Icons.Rounded.School,
-                            gradientColors = listOf(Color(0xFF10B981), Color(0xFF059669)),
-                            onClick = { selectedSystem = "qz" }
-                        )
-                    }
-                } else {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        if (activeTab == 0 && (selectedSystem == "zf" || selectedSystem == "qz")) {
-                            val manualLabel = if (selectedSystem == "qz") "手动输入强智教务网址：" else "手动输入正方教务网址："
-                            val onEnterUrl = {
-                                val targetUrl = normalizeWebUrl(url)
-                                url = targetUrl
-                                loadUrl = targetUrl
-                                selectedSchool = null
-                                stage = ImportStage.WEB_IMPORT
-                            }
-                            if (useMiuix) {
-                                MiuixCard(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                                    insideMargin = PaddingValues(16.dp)
-                                ) {
-                                    MiuixText(manualLabel, color = MiuixTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        MiuixTextField(
-                                            value = url,
-                                            onValueChange = { url = it },
-                                            modifier = Modifier.weight(1f),
-                                            singleLine = true,
-                                            label = "https://...",
-                                            useLabelAsPlaceholder = true,
-                                            insideMargin = DpSize(12.dp, 10.dp),
-                                            textStyle = MiuixTheme.textStyles.main.copy(fontSize = 13.sp)
-                                        )
-                                        MiuixButton(
-                                            onClick = onEnterUrl,
-                                            colors = MiuixButtonDefaults.buttonColorsPrimary(),
-                                            cornerRadius = 12.dp,
-                                            minHeight = 42.dp,
-                                            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                                        ) {
-                                            MiuixText("进入", fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
-                            } else {
-                                Card(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                    colors = CardDefaults.cardColors(containerColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp)) {
-                                        Text(
-                                            text = manualLabel,
-                                            color = textColor,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            OutlinedTextField(
-                                                value = url,
-                                                onValueChange = { url = it },
-                                                modifier = Modifier.weight(1f).height(48.dp),
-                                                singleLine = true,
-                                                placeholder = { Text("https://...", fontSize = 13.sp) },
-                                                textStyle = androidx.compose.ui.text.TextStyle(color = textColor, fontSize = 13.sp),
-                                                colors = OutlinedTextFieldDefaults.colors(
-                                                    focusedBorderColor = borderColor,
-                                                    unfocusedBorderColor = borderColor.copy(alpha = 0.5f),
-                                                    focusedTextColor = textColor,
-                                                    unfocusedTextColor = textColor
-                                                )
-                                            )
-                                            Button(
-                                                onClick = onEnterUrl,
-                                                shape = RoundedCornerShape(8.dp),
-                                                colors = ButtonDefaults.buttonColors(containerColor = textColor, contentColor = if (isDark) BgDark else BgLight),
-                                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                                modifier = Modifier.height(48.dp)
-                                            ) {
-                                                Text("进入", fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
                         if (useMiuix) {
+                            MiuixIconButton(onClick = onBack) {
+                                MiuixIcon(Icons.Rounded.ArrowBack, contentDescription = "Back")
+                            }
                             MiuixTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f),
                                 label = "搜索学校名称...",
                                 useLabelAsPlaceholder = true,
                                 singleLine = true,
@@ -4930,12 +4867,18 @@ fun WebViewImportScreen(
                                 }
                             )
                         } else {
+                            Icon(
+                                Icons.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = textColor,
+                                modifier = Modifier
+                                    .clickable { onBack() }
+                                    .padding(8.dp)
+                            )
                             OutlinedTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f),
                                 placeholder = { Text("搜索学校名称...", color = textColor.copy(alpha = 0.5f)) },
                                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = textColor.copy(alpha = 0.5f)) },
                                 trailingIcon = {
@@ -4956,8 +4899,9 @@ fun WebViewImportScreen(
                                 )
                             )
                         }
+                    }
 
-                        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding()) {
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier
@@ -5020,7 +4964,7 @@ fun WebViewImportScreen(
                                 modifier = Modifier
                                     .width(28.dp)
                                     .fillMaxHeight()
-                                    .padding(vertical = 8.dp)
+                                    .padding(vertical = 4.dp)
                                     .onGloballyPositioned { coordinates ->
                                         alphabetHeight = coordinates.size.height
                                     }
@@ -5035,8 +4979,7 @@ fun WebViewImportScreen(
                                             }
                                         }
                                     },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceEvenly
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 alphabet.forEach { letter ->
                                     val hasSchools = letterToFirstIndex.containsKey(letter)
@@ -5044,21 +4987,22 @@ fun WebViewImportScreen(
                                         text = letter.toString(),
                                         color = if (hasSchools) textColor else textColor.copy(alpha = 0.25f),
                                         fontSize = 9.sp,
+                                        lineHeight = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier
+                                            .weight(1f)
                                             .clickable(enabled = hasSchools) {
                                                 letterToFirstIndex[letter]?.let { index ->
                                                     coroutineScope.launch { listState.scrollToItem(index) }
                                                 }
                                             }
-                                            .padding(vertical = 1.dp)
+                                            .wrapContentHeight(Alignment.CenterVertically)
                                     )
                                 }
                             }
                         }
                     }
                 }
-            }
 
             ImportStage.WEB_IMPORT -> {
                 Row(
@@ -8035,7 +7979,7 @@ fun ProfileScreen(
             }
             "v${packageInfo.versionName}"
         } catch (e: Exception) {
-            "v3.0.2.261224"
+            "v3.0.3.261225"
         }
     }
 
@@ -8086,6 +8030,7 @@ fun ProfileScreen(
                     Spacer(modifier = Modifier.width(20.dp))
                     Column {
                         MiuixText(text = "Made By 视界Seekai ", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                        MiuixText(text = "Remake By Yunomi ",fontSize = 20.sp, fontWeight = FontWeight.ExtraBold )
                         MiuixText(
                             text = "QQ交流群: 817954315",
                             fontSize = 12.sp,
@@ -8117,6 +8062,7 @@ fun ProfileScreen(
                 Spacer(modifier = Modifier.width(20.dp))
                 Column {
                     Text("Made By 视界Seekai ", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = textColor)
+                    Text("Remake By Yunomi ", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color= textColor)
                     Text("QQ交流群: 817954315", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = textColor.copy(alpha = 0.5f))
                 }
             }

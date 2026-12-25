@@ -20,8 +20,8 @@ android {
         applicationId = "com.seekai.simpleschedule"
         minSdk = 24
         targetSdk = 37
-        versionCode = 23
-        versionName = "3.0.2.261224"
+        versionCode = 24
+        versionName = "3.0.3.261225"
 
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

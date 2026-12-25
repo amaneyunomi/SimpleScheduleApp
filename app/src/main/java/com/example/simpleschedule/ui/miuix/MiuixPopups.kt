@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.DropdownDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixHorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
@@ -104,13 +103,12 @@ fun StyleDropdownMenu(
             onDismissRequest = onDismissRequest,
         ) {
             ListPopupColumn {
-                entries.forEach { entry ->
-                    if (entry.dividerBefore) {
-                        MiuixHorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 20.dp),
-                        )
-                    }
-                    MiuixMenuRow(entry)
+                entries.forEachIndexed { index, entry ->
+                    MiuixMenuRow(
+                        entry = entry,
+                        index = index,
+                        optionSize = entries.size,
+                    )
                 }
             }
         }
@@ -149,15 +147,24 @@ fun StyleDropdownMenu(
 }
 
 /**
- * Miuix 下拉菜单项。排版与 Miuix 官方 `DropdownImpl` 一致：
- * 左右 20dp 内边距、12dp 上下内边距、选中项用 primary 色 + 勾选标记。
+ * Miuix 下拉菜单项。排版与 Miuix 官方 `DropdownImpl` / `SpinnerItemImpl` 一致：
+ * 无硬分隔线、首项上边距 20dp / 末项下边距 20dp / 项间 12dp、左右 20dp、
+ * 图标使用次级动作色 `onSurfaceVariantActions`、选中项用 primary 色 + 勾选标记。
  */
 @Composable
-private fun MiuixMenuRow(entry: PopupMenuEntry) {
+private fun MiuixMenuRow(
+    entry: PopupMenuEntry,
+    index: Int,
+    optionSize: Int,
+) {
     val dropdownColors = DropdownDefaults.dropdownColors()
     val contentColor = entry.textColor
         ?: if (entry.selected) dropdownColors.selectedContentColor else dropdownColors.contentColor
+    val iconTint = entry.textColor
+        ?: if (entry.selected) dropdownColors.selectedContentColor else MiuixTheme.colorScheme.onSurfaceVariantActions
     val containerColor = if (entry.selected) dropdownColors.selectedContainerColor else dropdownColors.containerColor
+    val topPadding = if (index == 0) 20.dp else 12.dp
+    val bottomPadding = if (index == optionSize - 1) 20.dp else 12.dp
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -166,15 +173,16 @@ private fun MiuixMenuRow(entry: PopupMenuEntry) {
             .fillMaxWidth()
             .drawBehind { drawRect(containerColor) }
             .clickable { entry.onClick() }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp)
+            .padding(top = topPadding, bottom = bottomPadding),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             entry.icon?.let { icon ->
                 MiuixIcon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(20.dp),
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp),
                 )
                 Spacer(modifier = Modifier.width(12.dp))
             }
