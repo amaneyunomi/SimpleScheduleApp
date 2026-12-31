@@ -116,10 +116,12 @@ import androidx.glance.background as glanceBackground
 import androidx.glance.layout.Column as GlanceColumn
 import androidx.glance.layout.Row as GlanceRow
 import androidx.glance.layout.Spacer as GlanceSpacer
+import androidx.glance.layout.fillMaxHeight as glanceFillMaxHeight
 import androidx.glance.layout.fillMaxSize as glanceFillMaxSize
 import androidx.glance.layout.fillMaxWidth as glanceFillMaxWidth
 import androidx.glance.layout.height as glanceHeight
 import androidx.glance.layout.padding as glancePadding
+import androidx.glance.layout.width as glanceWidth
 import androidx.glance.text.Text as GlanceText
 import androidx.glance.text.TextStyle
 import androidx.glance.text.FontWeight as GlanceFontWeight
@@ -284,14 +286,13 @@ class CourseWidget1x4 : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val data = loadWidgetData(context)
         provideContent {
-            CourseWidgetContent1x2(
+            CourseWidgetContent1x4(
                 context = context,
                 todayCourses = data.todayCourses,
                 timeNodeMap = data.timeNodeMap,
                 isTranslucent = data.isTranslucent,
                 isFullTransparent = data.isFullTransparent,
-                cardColorArgb = data.cardColorArgb,
-                showFullTimeRange = true
+                cardColorArgb = data.cardColorArgb
             )
         }
     }
@@ -545,6 +546,79 @@ fun CourseWidgetContentNarrow(
 
 @Suppress("RestrictedApi")
 @Composable
+private fun SingleCourseWidgetCard(
+    displayCourse: DisplayCourse,
+    timeNodeMap: Map<Int, TimeNode>,
+    isTranslucent: Boolean,
+    isFullTransparent: Boolean,
+    cardColorArgb: Long,
+    showFullTimeRange: Boolean,
+    horizontalPadding: androidx.compose.ui.unit.Dp,
+    useSystemCornerRadius: Boolean = false,
+    modifier: GlanceModifier
+) {
+    val hasCustomColor = cardColorArgb != -1L
+    val course = displayCourse.course
+    val startNode = timeNodeMap[displayCourse.displayStartNode]
+    val endNode = timeNodeMap[displayCourse.displayEndNode]
+    val startTime = startNode?.startTime ?: ""
+    val endTime = endNode?.endTime ?: ""
+    val timeText = if (showFullTimeRange && startTime.isNotEmpty() && endTime.isNotEmpty()) {
+        "$startTime-$endTime"
+    } else {
+        startTime
+    }
+    val cleanLocation = course.location.replace("楼", "")
+    val infoText = when {
+        timeText.isNotEmpty() && cleanLocation.isNotEmpty() -> "$timeText @$cleanLocation"
+        timeText.isNotEmpty() -> timeText
+        cleanLocation.isNotEmpty() -> "@$cleanLocation"
+        else -> ""
+    }
+
+    val palette = getPalette(course.colorTheme, isDark = true)
+    val baseBg = if (hasCustomColor) Color(cardColorArgb.toInt()) else palette.bg
+    val cardAlpha = if (hasCustomColor || isFullTransparent || isTranslucent) 0.7f else 1.0f
+    val cardTextColor = if (hasCustomColor) resolveReadableTextColor(baseBg) else palette.text
+    val displayName = course.name + if (!course.credits.isNullOrBlank()) "（${course.credits}）" else ""
+
+    val cornerModifier = if (useSystemCornerRadius && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        modifier.cornerRadius(android.R.dimen.system_app_widget_background_radius)
+    } else {
+        modifier.cornerRadius(if (useSystemCornerRadius) 20.dp else 14.dp)
+    }
+
+    GlanceColumn(
+        modifier = cornerModifier
+            .glanceBackground(ColorProvider(baseBg.copy(alpha = cardAlpha)))
+            .glancePadding(horizontal = horizontalPadding, vertical = 8.dp),
+        verticalAlignment = GlanceAlignment.CenterVertically
+    ) {
+        GlanceText(
+            text = displayName,
+            maxLines = 1,
+            style = TextStyle(
+                color = ColorProvider(cardTextColor),
+                fontSize = 14.sp,
+                fontWeight = GlanceFontWeight.Bold
+            )
+        )
+        if (infoText.isNotEmpty()) {
+            GlanceSpacer(modifier = GlanceModifier.glanceHeight(2.dp))
+            GlanceText(
+                text = infoText,
+                maxLines = 1,
+                style = TextStyle(
+                    color = ColorProvider(cardTextColor.copy(alpha = 0.85f)),
+                    fontSize = 11.sp
+                )
+            )
+        }
+    }
+}
+
+@Suppress("RestrictedApi")
+@Composable
 fun CourseWidgetContent1x2(
     context: Context,
     todayCourses: List<DisplayCourse>,
@@ -571,60 +645,94 @@ fun CourseWidgetContent1x2(
         return
     }
 
-    val hasCustomColor = cardColorArgb != -1L
-    val course = nextCourse.course
-    val startNode = timeNodeMap[nextCourse.displayStartNode]
-    val endNode = timeNodeMap[nextCourse.displayEndNode]
-    val startTime = startNode?.startTime ?: ""
-    val endTime = endNode?.endTime ?: ""
-    val timeText = if (showFullTimeRange && startTime.isNotEmpty() && endTime.isNotEmpty()) {
-        "$startTime - $endTime"
-    } else {
-        startTime
-    }
-    val cleanLocation = course.location.replace("楼", "")
-    val infoText = when {
-        timeText.isNotEmpty() && cleanLocation.isNotEmpty() -> "$timeText @$cleanLocation"
-        timeText.isNotEmpty() -> timeText
-        cleanLocation.isNotEmpty() -> "@$cleanLocation"
-        else -> ""
-    }
-
-    val palette = getPalette(course.colorTheme, isDark = true)
-    val baseBg = if (hasCustomColor) Color(cardColorArgb.toInt()) else palette.bg
-    val cardAlpha = if (hasCustomColor || isFullTransparent || isTranslucent) 0.7f else 1.0f
-    val cardTextColor = if (hasCustomColor) resolveReadableTextColor(baseBg) else palette.text
-    val displayName = course.name + if (!course.credits.isNullOrBlank()) "（${course.credits}）" else ""
-
-    GlanceColumn(
+    SingleCourseWidgetCard(
+        displayCourse = nextCourse,
+        timeNodeMap = timeNodeMap,
+        isTranslucent = isTranslucent,
+        isFullTransparent = isFullTransparent,
+        cardColorArgb = cardColorArgb,
+        showFullTimeRange = showFullTimeRange,
+        horizontalPadding = 12.dp,
         modifier = GlanceModifier
             .glanceFillMaxSize()
             .appWidgetBackground()
-            .cornerRadius(14.dp)
-            .glanceBackground(ColorProvider(baseBg.copy(alpha = cardAlpha)))
-            .glancePadding(horizontal = 12.dp, vertical = 8.dp)
-            .glanceClickable(actionStartActivity(intent)),
+            .glanceClickable(actionStartActivity(intent))
+    )
+}
+
+@Suppress("RestrictedApi")
+@Composable
+fun CourseWidgetContent1x4(
+    context: Context,
+    todayCourses: List<DisplayCourse>,
+    timeNodeMap: Map<Int, TimeNode>,
+    isTranslucent: Boolean,
+    isFullTransparent: Boolean = false,
+    cardColorArgb: Long = -1L
+) {
+    val intent = Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+    }
+
+    val firstCourse = todayCourses.getOrNull(0)
+    val secondCourse = todayCourses.getOrNull(1)
+    if (firstCourse == null) {
+        // 今天没有课程时（仅 1x2 与 1x4），不显示课程卡片
+        GlanceBox(
+            modifier = GlanceModifier
+                .glanceFillMaxSize()
+                .glanceBackground(ColorProvider(Color.Transparent))
+                .glanceClickable(actionStartActivity(intent))
+        ) {}
+        return
+    }
+
+    // 左右两张卡片统一采用系统小组件圆角（Android 12+），使内侧与外侧四角完全对称，
+    // 呈现两个独立的圆角矩形卡片。
+    GlanceRow(
+        modifier = GlanceModifier
+            .glanceFillMaxSize()
+            .glanceBackground(ColorProvider(Color.Transparent)),
         verticalAlignment = GlanceAlignment.CenterVertically
     ) {
-        GlanceText(
-            text = displayName,
-            maxLines = 1,
-            style = TextStyle(
-                color = ColorProvider(cardTextColor),
-                fontSize = 14.sp,
-                fontWeight = GlanceFontWeight.Bold
-            )
+        // 左边：距离上课时间最近的一节课程
+        SingleCourseWidgetCard(
+            displayCourse = firstCourse,
+            timeNodeMap = timeNodeMap,
+            isTranslucent = isTranslucent,
+            isFullTransparent = isFullTransparent,
+            cardColorArgb = cardColorArgb,
+            showFullTimeRange = true,
+            horizontalPadding = 14.dp,
+            useSystemCornerRadius = true,
+            modifier = GlanceModifier
+                .defaultWeight()
+                .glanceFillMaxHeight()
+                .glanceClickable(actionStartActivity(intent))
         )
-        if (infoText.isNotEmpty()) {
-            GlanceSpacer(modifier = GlanceModifier.glanceHeight(2.dp))
-            GlanceText(
-                text = infoText,
-                maxLines = 1,
-                style = TextStyle(
-                    color = ColorProvider(cardTextColor.copy(alpha = 0.85f)),
-                    fontSize = 11.sp
-                )
+        GlanceSpacer(modifier = GlanceModifier.glanceWidth(12.dp))
+        // 右边：接下来的第二节课程（若今日仅剩 1 节则右侧留空不显示卡片）
+        if (secondCourse != null) {
+            SingleCourseWidgetCard(
+                displayCourse = secondCourse,
+                timeNodeMap = timeNodeMap,
+                isTranslucent = isTranslucent,
+                isFullTransparent = isFullTransparent,
+                cardColorArgb = cardColorArgb,
+                showFullTimeRange = true,
+                horizontalPadding = 14.dp,
+                useSystemCornerRadius = true,
+                modifier = GlanceModifier
+                    .defaultWeight()
+                    .glanceFillMaxHeight()
+                    .glanceClickable(actionStartActivity(intent))
             )
+        } else {
+            GlanceBox(
+                modifier = GlanceModifier
+                    .defaultWeight()
+                    .glanceFillMaxHeight()
+            ) {}
         }
     }
 }

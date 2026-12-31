@@ -3294,7 +3294,7 @@ fun GlobalSettingsScreen(
                             Triple("今日课表（4×2 日视图）", "显示今日待上课程列表与教室时间", CourseWidgetReceiver::class.java),
                             Triple("今日课表（2×2 小卡片）", "紧凑展示今日最近 2 门课程", CourseWidget2x2Receiver::class.java),
                             Triple("今日单卡（1×2 仅卡片）", "课程名 + 上课时间与地点", CourseWidget1x2Receiver::class.java),
-                            Triple("今日横条（1×4 仅卡片）", "课程名 + 完整上下课时间与地点", CourseWidget1x4Receiver::class.java),
+                            Triple("今日横条（1×4 双卡片）", "左右并排显示接下来两节课程", CourseWidget1x4Receiver::class.java),
                             Triple("全周课程表（4×4 周视图）", "总览本周每天的课程分布", CourseWeekWidgetReceiver::class.java)
                         )
                         Column(
