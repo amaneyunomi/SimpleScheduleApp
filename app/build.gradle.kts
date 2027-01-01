@@ -27,24 +27,37 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // 发布签名：密钥与密码从 local.properties 读取（该文件已在 .gitignore，不会进仓库）
+    // 发布签名：优先从 local.properties 读取（已 gitignore），CI 环境支持回退读取环境变量
     signingConfigs {
         create("release") {
-            storeFile = rootProject.file(localProps.getProperty("RELEASE_STORE_FILE") ?: "release.jks")
+            val storePath = localProps.getProperty("RELEASE_STORE_FILE")
+                ?: System.getenv("RELEASE_STORE_FILE")
+                ?: "release.jks"
+            storeFile = rootProject.file(storePath)
             storePassword = localProps.getProperty("RELEASE_STORE_PASSWORD")
+                ?: System.getenv("RELEASE_STORE_PASSWORD")
             keyAlias = localProps.getProperty("RELEASE_KEY_ALIAS")
+                ?: System.getenv("RELEASE_KEY_ALIAS")
             keyPassword = localProps.getProperty("RELEASE_KEY_PASSWORD")
+                ?: System.getenv("RELEASE_KEY_PASSWORD")
         }
     }
 
     buildTypes {
         release {
-            // 仅当 keystore 文件存在时才启用签名，避免未生成密钥时构建直接失败
-            val releaseStore = rootProject.file(localProps.getProperty("RELEASE_STORE_FILE") ?: "release.jks")
-            if (releaseStore.exists()) {
+            // 仅当 keystore 文件存在且配置了签名密码时才启用签名，避免未配置密钥时构建直接失败
+            val storePath = localProps.getProperty("RELEASE_STORE_FILE")
+                ?: System.getenv("RELEASE_STORE_FILE")
+                ?: "release.jks"
+            val releaseStore = rootProject.file(storePath)
+            val hasStorePassword = !(
+                localProps.getProperty("RELEASE_STORE_PASSWORD")
+                    ?: System.getenv("RELEASE_STORE_PASSWORD")
+                ).isNullOrBlank()
+            if (releaseStore.exists() && hasStorePassword) {
                 signingConfig = signingConfigs.getByName("release")
             } else {
-                logger.warn("[signing] 未找到 ${releaseStore.path}，release 包将不签名。")
+                logger.warn("[signing] 未找到完整签名配置（${releaseStore.path}），release 包将不签名。")
             }
             isMinifyEnabled = false
             proguardFiles(

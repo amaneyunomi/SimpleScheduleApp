@@ -1,0 +1,171 @@
+name: Build and Release APK
+
+on:
+  push:
+    branches:
+      - MainDev
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-release:
+    name: Build APK & Upload to Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract version info from app/build.gradle.kts
+        id: meta
+        run: |
+          VERSION_NAME=$(grep -E 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E 'versionCode\s*=\s*[0-9]+' app/build.gradle.kts | head -n 1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          if [ -z "$VERSION_NAME" ] || [ -z "$VERSION_CODE" ]; then
+            echo "::error::Failed to parse versionName or versionCode from app/build.gradle.kts"
+            exit 1
+          fi
+          TAG_NAME="v${VERSION_NAME}"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Parsed versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}, tag=${TAG_NAME}"
+
+      - name: Set up JDK 21 (Azul Zulu)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+
+      - name: Accept Android SDK licenses & install SDK 37
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER=$(command -v sdkmanager || true)
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
+            "$SDKMANAGER" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" \
+              || "$SDKMANAGER" --channel=3 "platforms;android-37.0" "build-tools;37.0.0" \
+              || "$SDKMANAGER" "platforms;android-37" \
+              || true
+          fi
+
+      - name: Ensure gradlew is executable
+        run: chmod +x ./gradlew
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APK (Signed Release or Debug Fallback)
+        id: build_apk
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_FILE: release.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          mkdir -p release-assets
+          VERSION_NAME="${{ steps.meta.outputs.version_name }}"
+
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_STORE_PASSWORD" ] && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
+            echo "Release signing secrets detected; building signed release APK..."
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d ' \n\r\t' | base64 -d > release.jks
+            ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace
+
+            APK_PATH=$(find app/build/outputs/apk/release -maxdepth 2 -name "*.apk" ! -name "*unsigned*" | head -n 1)
+            if [ -z "$APK_PATH" ]; then
+              echo "::error::Signed release APK was not produced under app/build/outputs/apk/release"
+              exit 1
+            fi
+            OUT_NAME="SimpleSchedule-v${VERSION_NAME}-release.apk"
+            cp "$APK_PATH" "release-assets/${OUT_NAME}"
+            echo "build_variant=release" >> "$GITHUB_OUTPUT"
+            echo "apk_name=${OUT_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Release signing secrets not configured; falling back to installable debug-signed APK."
+            ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
+
+            APK_PATH=$(find app/build/outputs/apk/debug -maxdepth 2 -name "*.apk" | head -n 1)
+            if [ -z "$APK_PATH" ]; then
+              echo "::error::Debug APK was not produced under app/build/outputs/apk/debug"
+              exit 1
+            fi
+            OUT_NAME="SimpleSchedule-v${VERSION_NAME}-debug.apk"
+            cp "$APK_PATH" "release-assets/${OUT_NAME}"
+            echo "build_variant=debug" >> "$GITHUB_OUTPUT"
+            echo "apk_name=${OUT_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f release.jks
+
+      - name: Upload APK to workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SimpleSchedule-${{ steps.meta.outputs.tag_name }}-${{ steps.build_apk.outputs.build_variant }}
+          path: release-assets/*.apk
+          if-no-files-found: error
+
+      - name: Generate release notes & sync version tag
+        run: |
+          TAG_NAME="${{ steps.meta.outputs.tag_name }}"
+          VERSION_NAME="${{ steps.meta.outputs.version_name }}"
+          VERSION_CODE="${{ steps.meta.outputs.version_code }}"
+          VARIANT="${{ steps.build_apk.outputs.build_variant }}"
+          SHORT_SHA="${GITHUB_SHA::7}"
+
+          PREV_TAG=$(git tag --sort=-creatordate | grep -E '^v?[0-9]+\.[0-9]+' | grep -vxF "$TAG_NAME" | head -n 1 || true)
+          if [ -n "$PREV_TAG" ]; then
+            COMMITS=$(git log "${PREV_TAG}..${GITHUB_SHA}" --pretty=format:"- %s (%h)" || true)
+          else
+            COMMITS=$(git log -n 10 "${GITHUB_SHA}" --pretty=format:"- %s (%h)" || true)
+          fi
+          if [ -z "$COMMITS" ]; then
+            COMMITS="- Commit ${SHORT_SHA}"
+          fi
+
+          {
+            echo "## SimpleSchedule ${TAG_NAME}"
+            echo ""
+            echo "- 版本号：\`${VERSION_NAME}\`（\`versionCode = ${VERSION_CODE}\`）"
+            echo "- 构建分支：\`${GITHUB_REF_NAME}\`（\`${SHORT_SHA}\`）"
+            echo "- 构建类型：\`${VARIANT}\`"
+            if [ "$VARIANT" = "debug" ]; then
+              echo ""
+              echo "> 提示：仓库尚未配置签名 Secrets（\`RELEASE_KEYSTORE_BASE64\` 等），本次上传为可安装的 Debug 签名包；配置签名 Secrets 后将自动切换为正式 Release 签名包。"
+            fi
+            echo ""
+            echo "### 提交记录"
+            echo "${COMMITS}"
+          } > release-notes.md
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -fa "$TAG_NAME" "$GITHUB_SHA" -m "Release ${TAG_NAME}"
+          git push origin "refs/tags/${TAG_NAME}" --force
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag_name }}
+          target_commitish: ${{ github.sha }}
+          name: SimpleSchedule ${{ steps.meta.outputs.tag_name }}
+          body_path: release-notes.md
+          files: release-assets/*.apk
+          draft: false
+          prerelease: false
+          overwrite_files: true
+          make_latest: "true"
